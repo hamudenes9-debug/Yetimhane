@@ -237,7 +237,7 @@ export default function GameCanvas() {
     window.addEventListener("resize", onResize);
 
     // --- Döngü ---------------------------------------------------------
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
     const forward = new THREE.Vector3();
     const right = new THREE.Vector3();
     const movement = new THREE.Vector3();
@@ -247,8 +247,9 @@ export default function GameCanvas() {
     const animate = () => {
       frame = requestAnimationFrame(animate);
 
-      const delta = Math.min(clock.getDelta(), 0.1);
-      const elapsed = clock.elapsedTime;
+      timer.update();
+      const delta = Math.min(timer.getDelta(), 0.1);
+      const elapsed = timer.getElapsed();
 
       // Titreyen lambalar: terk edilmiş hissi.
       for (const { light, base, phase } of flickerLights) {

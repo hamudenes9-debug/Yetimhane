@@ -80,22 +80,42 @@ npm start          # derlenmiş sürümü sun
 npm run validate   # lint + typecheck + test + build (push öncesi)
 ```
 
+## Tek dosya sürümü (`yetimhane.html`)
+
+`yetimhane.html` — Three.js gömülü, **tek dosya**, internet gerektirmez. Kurulum yok, build
+yok, sunucu yok: dosyayı çift tıkla, oyun açılır. Telefona/USB'ye kopyalayıp paylaşabilirsin.
+
+- Yaklaşık 730 KB, tamamı satır içi (harici script, font, görsel yok)
+- `file://` ile çalışır — ES modülü kullanmadığı için tarayıcı CORS engeline takılmaz
+- WebGL yoksa oyun çökmez, açıklayıcı mesaj gösterir
+
+Yeniden üretmek için (şablon: `standalone/yetimhane.template.html`):
+
+```bash
+npm run build:standalone
+```
+
+> **Not:** HTML sürümü, `src/components/game/GameCanvas.tsx` içindeki sahnenin vanilla JS
+> karşılığıdır. İki yerde bakım gerektirir — sahneyi değiştirdiğinde ikisini de güncelle,
+> yoksa sürümler birbirinden ayrışır.
+
 ## Script'ler
 
-| Script                  | Ne yapar                                |
-| ----------------------- | --------------------------------------- |
-| `npm run dev`           | Geliştirme sunucusu (hot reload)        |
-| `npm run build`         | Üretim derlemesi                        |
-| `npm start`             | Üretim derlemesini sunar                |
-| `npm run lint`          | ESLint (hatada başarısız olur)          |
-| `npm run lint:fix`      | ESLint, otomatik düzeltmeyle            |
-| `npm run typecheck`     | `tsc --noEmit`, strict mod              |
-| `npm test`              | Testleri bir kez çalıştırır             |
-| `npm run test:watch`    | Testleri izleme modunda çalıştırır      |
-| `npm run test:coverage` | Kapsam raporuyla test (`coverage/`)     |
-| `npm run format`        | Prettier ile biçimlendirir              |
-| `npm run format:check`  | Biçimi yazmadan denetler                |
-| `npm run validate`      | CI'ın çalıştırdığı her şey, tek komutla |
+| Script                     | Ne yapar                                |
+| -------------------------- | --------------------------------------- |
+| `npm run dev`              | Geliştirme sunucusu (hot reload)        |
+| `npm run build`            | Üretim derlemesi                        |
+| `npm start`                | Üretim derlemesini sunar                |
+| `npm run lint`             | ESLint (hatada başarısız olur)          |
+| `npm run lint:fix`         | ESLint, otomatik düzeltmeyle            |
+| `npm run typecheck`        | `tsc --noEmit`, strict mod              |
+| `npm test`                 | Testleri bir kez çalıştırır             |
+| `npm run test:watch`       | Testleri izleme modunda çalıştırır      |
+| `npm run test:coverage`    | Kapsam raporuyla test (`coverage/`)     |
+| `npm run format`           | Prettier ile biçimlendirir              |
+| `npm run format:check`     | Biçimi yazmadan denetler                |
+| `npm run validate`         | CI'ın çalıştırdığı her şey, tek komutla |
+| `npm run build:standalone` | `yetimhane.html` tek dosyasını üretir   |
 
 ## Proje yapısı
 
@@ -116,6 +136,11 @@ npm run validate   # lint + typecheck + test + build (push öncesi)
 │   └── lib/                      # çatıdan bağımsız mantık (kolay test edilir)
 │       ├── site.ts               # site meta bilgisi + başlık yardımcısı
 │       └── site.test.ts
+├── standalone/
+│   └── yetimhane.template.html   # tek dosya sürümünün şablonu
+├── scripts/
+│   └── build-standalone.mjs      # Three.js'i gömüp yetimhane.html üretir
+├── yetimhane.html                # üretilen tek dosyalık oyun (paylaşıma hazır)
 ├── eslint.config.mjs             # ESLint flat config
 ├── next.config.ts
 ├── tsconfig.json

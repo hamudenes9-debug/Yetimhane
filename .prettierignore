@@ -3,3 +3,6 @@ coverage
 node_modules
 package-lock.json
 next-env.d.ts
+
+# Üretilen tek dosya (prettier ile biçimlendirilmez)
+yetimhane.html
