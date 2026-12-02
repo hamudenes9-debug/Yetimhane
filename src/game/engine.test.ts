@@ -86,3 +86,41 @@ describe("createGame", () => {
     game.dispose();
   });
 });
+
+describe("aşama sistemi", () => {
+  it("HUD'da 15 aşamadan birini gösterir", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    expect(mount.querySelector(".yh-level")?.textContent).toMatch(/AŞAMA \d+ \/ 15/);
+
+    game.dispose();
+  });
+
+  it("ilerlemeyi localStorage'da tutar", () => {
+    window.localStorage.setItem("yetimhane:level", "7");
+
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    expect(mount.querySelector(".yh-level")?.textContent).toContain("7");
+
+    game.dispose();
+    window.localStorage.clear();
+  });
+});
+
+describe("tüm aşamalar kurulabilir", () => {
+  it.each(Array.from({ length: 15 }, (_, i) => i + 1))("aşama %i sahneye kurulur", (level) => {
+    window.localStorage.setItem("yetimhane:level", String(level));
+
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    expect(mount.querySelector(".yh-level")?.textContent).toContain(`AŞAMA ${level} / 15`);
+    expect(mount.querySelector("canvas")).not.toBeNull();
+
+    game.dispose();
+    window.localStorage.clear();
+  });
+});

@@ -14,10 +14,11 @@ bir çıkış kapısı var. Buradan çıkman gerek — ama kapı kilitli.
 Elinde bir plan yok, sadece koridor ve zaman. Sesleri dinle, kapıları kontrol et,
 anahtarı bul ve dışarı çık.
 
-## Durum: v0.2.0 — anahtar, menü ve mobil
+## Durum: v0.3.0 — 15 aşama
 
-Artık **baştan sona oynanabilir bir tur** var: menüden PC veya Mobil seçiyorsun, koridorda
-anahtarı arıyor, bulunca kapıyı açıp kaçıyorsun.
+Oyun artık **15 aşamadan** oluşuyor. Her aşamada koridorun uzunluğu, ranza dizilimi,
+anahtarın saklandığı yer ve atmosfer değişir. İlerlemen tarayıcıda saklanır; kaldığın
+aşamadan devam edersin.
 
 | Var                                                  | Henüz yok           |
 | ---------------------------------------------------- | ------------------- |
@@ -50,7 +51,8 @@ anahtarı arıyor, bulunca kapıyı açıp kaçıyorsun.
 | Sağ tarafı sürükle     | Etrafına bak            |
 | Sağ alttaki sarı buton | Anahtarı al / kapıyı aç |
 
-Anahtar sağ taraftaki ranzalardan birinin altında, altın rengi parlayarak durur.
+Anahtar, ranzalardan birinin **koridor tarafında**, altın rengi parlıyor durur. Her aşamada
+farklı bir ranzanın yanında.
 
 ## Teknoloji
 
@@ -215,6 +217,7 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 ## Yol haritası
 
 - [x] Anahtar toplama ve kapının açılması
+- [x] 15 aşama ve ilerleme kaydı
 - [x] Ana menü ve PC/Mobil seçimi
 - [ ] Görevli/NPC devriye ve yakalanma
 - [ ] Ses tasarımı (ayak sesi, kapı gıcırtısı, ortam)
