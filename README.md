@@ -14,42 +14,57 @@ bir çıkış kapısı var. Buradan çıkman gerek — ama kapı kilitli.
 Elinde bir plan yok, sadece koridor ve zaman. Sesleri dinle, kapıları kontrol et,
 anahtarı bul ve dışarı çık.
 
-## Durum: v0.1.0 — ilk prototip
+## Durum: v0.2.0 — anahtar, menü ve mobil
 
-Bu sürüm bir **oynanabilir kabuk**: koridorda yürüyebiliyor, etrafına bakabiliyor ve
-çıkış kapısına yaklaştığında kapının kilitli olduğunu görebiliyorsun. Oyun döngüsü
-(anahtar, gizlilik, kaçış) henüz yok.
+Artık **baştan sona oynanabilir bir tur** var: menüden PC veya Mobil seçiyorsun, koridorda
+anahtarı arıyor, bulunca kapıyı açıp kaçıyorsun.
 
-| Var                                         | Henüz yok                    |
-| ------------------------------------------- | ---------------------------- |
-| Three.js koridor sahnesi, ranzalar, kapılar | Anahtar / envanter sistemi   |
-| WASD + fare ile birinci şahıs hareket       | Görevli (NPC) ve yakalanma   |
-| Titreyen ışıklar, sis, atmosfer             | Ses ve müzik                 |
-| Kilitli çıkış kapısı ve yaklaşma ipucu      | Kaydetme, bölümler, ana menü |
-| Pointer lock ile fare kontrolü              | Mobil dokunmatik kontrol     |
+| Var                                                  | Henüz yok           |
+| ---------------------------------------------------- | ------------------- |
+| Büyük açılış menüsü: **Bilgisayar / Mobil** seçimi   | Görevli (NPC)       |
+| Seçimden sonra otomatik **tam ekran**                | Ses ve müzik        |
+| **Hastane yatağı modeli** (`.usdz`, gerçek 3B model) | Kaydetme / bölümler |
+| Koridorda parlayan **anahtar** — al, kapıyı aç, kaç  | Envanter UI'si      |
+| PC: WASD + fare, pointer lock                        | Çoklu dil           |
+| Mobil: sanal joystick + sürükleyerek bakma           |                     |
+| Anahtar bulunamazsa ipucu (18 sn sonra)              |                     |
+| Başarı ekranı ve "Yeniden oyna"                      |                     |
 
 ## Kontroller
 
-| Tuş             | İşlev                |
-| --------------- | -------------------- |
-| `W` `A` `S` `D` | Yürü                 |
-| `Shift`         | Koş                  |
-| Fare            | Etrafına bak         |
-| `Esc`           | Fareyi serbest bırak |
-| Tıklama         | Oyunu başlat / devam |
+**Bilgisayar**
+
+| Tuş             | İşlev                   |
+| --------------- | ----------------------- |
+| `W` `A` `S` `D` | Yürü                    |
+| `Shift`         | Koş                     |
+| Fare            | Etrafına bak            |
+| `E`             | Anahtarı al / kapıyı aç |
+| `Esc`           | Fareyi serbest bırak    |
+
+**Mobil**
+
+| Dokunuş                | İşlev                   |
+| ---------------------- | ----------------------- |
+| Sol alttaki joystick   | Yürü                    |
+| Sağ tarafı sürükle     | Etrafına bak            |
+| Sağ alttaki sarı buton | Anahtarı al / kapıyı aç |
+
+Anahtar sağ taraftaki ranzalardan birinin altında, altın rengi parlayarak durur.
 
 ## Teknoloji
 
-| Katman   | Seçim                                         |
-| -------- | --------------------------------------------- |
-| 3B motor | [Three.js](https://threejs.org) 0.187         |
-| Çatı     | [Next.js 16](https://nextjs.org) (App Router) |
-| Dil      | TypeScript 5.9 (strict)                       |
-| Arayüz   | React 19                                      |
-| Test     | Vitest 5 + Testing Library                    |
-| Lint     | ESLint 10 + `eslint-config-next`              |
-| Biçim    | Prettier 3                                    |
-| CI       | GitHub Actions                                |
+| Katman   | Seçim                                            |
+| -------- | ------------------------------------------------ |
+| 3B motor | [Three.js](https://threejs.org) 0.187            |
+| Model    | `.usdz` (USDLoader) — `public/Hospital_Bed.usdz` |
+| Çatı     | [Next.js 16](https://nextjs.org) (App Router)    |
+| Dil      | TypeScript 5.9 (strict)                          |
+| Arayüz   | React 19                                         |
+| Test     | Vitest 5 + Testing Library                       |
+| Lint     | ESLint 10 + `eslint-config-next`                 |
+| Biçim    | Prettier 3                                       |
+| CI       | GitHub Actions                                   |
 
 ## Gereksinimler
 
@@ -85,7 +100,7 @@ npm run validate   # lint + typecheck + test + build (push öncesi)
 `yetimhane.html` — Three.js gömülü, **tek dosya**, internet gerektirmez. Kurulum yok, build
 yok, sunucu yok: dosyayı çift tıkla, oyun açılır. Telefona/USB'ye kopyalayıp paylaşabilirsin.
 
-- Yaklaşık 730 KB, tamamı satır içi (harici script, font, görsel yok)
+- Yaklaşık 4,3 MB — Three.js **ve hastane yatağı modeli** gömülü (harici istek yok)
 - `file://` ile çalışır — ES modülü kullanmadığı için tarayıcı CORS engeline takılmaz
 - WebGL yoksa oyun çökmez, açıklayıcı mesaj gösterir
 
@@ -95,9 +110,9 @@ Yeniden üretmek için (şablon: `standalone/yetimhane.template.html`):
 npm run build:standalone
 ```
 
-> **Not:** HTML sürümü, `src/components/game/GameCanvas.tsx` içindeki sahnenin vanilla JS
-> karşılığıdır. İki yerde bakım gerektirir — sahneyi değiştirdiğinde ikisini de güncelle,
-> yoksa sürümler birbirinden ayrışır.
+> **Tek kaynak:** Hem Next.js uygulaması hem `yetimhane.html` aynı motoru
+> (`src/game/engine.ts`) kullanır. Sahneyi bir kez değiştirmen yeterli; tek dosya
+> `npm run build:standalone` ile yeniden üretilir.
 
 ## Script'ler
 
@@ -131,15 +146,20 @@ npm run build:standalone
 │   │   ├── layout.tsx            # kök layout + meta bilgiler
 │   │   ├── page.tsx              # "/" rotası — oyunu yerleştirir
 │   │   └── globals.css           # HUD, başlangıç ekranı, ipucu stilleri
+│   ├── game/
+│   │   └── engine.ts             # OYUN MOTORU: sahne, anahtar, menü, kontroller
 │   ├── components/
-│   │   └── game/GameCanvas.tsx   # Three.js sahnesi, hareket, ışıklar
+│   │   └── game/GameCanvas.tsx   # motoru React'e bağlayan ince sarmalayıcı
 │   └── lib/                      # çatıdan bağımsız mantık (kolay test edilir)
 │       ├── site.ts               # site meta bilgisi + başlık yardımcısı
 │       └── site.test.ts
+├── public/
+│   └── Hospital_Bed.usdz         # hastane yatağı modeli (USDZ, 2,8 MB)
 ├── standalone/
+│   ├── entry.ts                  # tek dosya sürümünün giriş noktası
 │   └── yetimhane.template.html   # tek dosya sürümünün şablonu
 ├── scripts/
-│   └── build-standalone.mjs      # Three.js'i gömüp yetimhane.html üretir
+│   └── build-standalone.mjs      # motoru + modeli gömüp yetimhane.html üretir
 ├── yetimhane.html                # üretilen tek dosyalık oyun (paylaşıma hazır)
 ├── eslint.config.mjs             # ESLint flat config
 ├── next.config.ts
@@ -194,11 +214,11 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 
 ## Yol haritası
 
-- [ ] Anahtar toplama ve envanter
-- [ ] Kilitli kapıların açılması, çıkış koşulu
+- [x] Anahtar toplama ve kapının açılması
+- [x] Ana menü ve PC/Mobil seçimi
 - [ ] Görevli/NPC devriye ve yakalanma
 - [ ] Ses tasarımı (ayak sesi, kapı gıcırtısı, ortam)
-- [ ] Mobil dokunmatik kontrol
+- [x] Mobil dokunmatik kontrol
 - [ ] Bölüm yapısı ve ana menü
 - [ ] `main` dalında branch protection açılması
 
