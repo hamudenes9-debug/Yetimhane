@@ -7,66 +7,89 @@
 
 ## Oyun hakkında
 
-Gözlerini karanlık bir koridorda açıyorsun. Duvarlar boyunca sıralanmış ranzalar,
-çocuk odalarına açılan kilitli kapılar ve koridorun sonunda kırmızı ışıkla parlayan
-bir çıkış kapısı var. Buradan çıkman gerek — ama kapı kilitli.
+Gözlerini karanlık bir koridorda açıyorsun. Koridorun iki yanında kapılar var:
+**yatakhaneler, sınıflar, öğretmenler odası**. İçeri gir; sıraların, ranzaların,
+dolapların üstünde dağılmış **dosyaları** topla. Dosyalar tamamlanmadan koridorun
+sonundaki kapı açılmıyor.
 
-Elinde bir plan yok, sadece koridor ve zaman. Sesleri dinle, kapıları kontrol et,
-anahtarı bul ve dışarı çık.
+Elinde bir plan yok, sadece koridor, odalar ve zaman. Ara, bul, kaç.
 
-## Durum: v0.3.0 — 15 aşama
+## Odalardan görüntüler
 
-Oyun artık **15 aşamadan** oluşuyor. Her aşamada koridorun uzunluğu, ranza dizilimi,
-anahtarın saklandığı yer ve atmosfer değişir. İlerlemen tarayıcıda saklanır; kaldığın
-aşamadan devam edersin.
+Aşağıdaki kareler, motorun kurduğu **gerçek sahneden** yazılım rasterleyici ile üretildi
+(WebGL ekran görüntüsü değil; ışıklandırma yaklaşıktır, oyunda daha canlı görünür).
 
-| Var                                                  | Henüz yok           |
-| ---------------------------------------------------- | ------------------- |
-| Büyük açılış menüsü: **Bilgisayar / Mobil** seçimi   | Görevli (NPC)       |
-| Seçimden sonra otomatik **tam ekran**                | Ses ve müzik        |
-| **Hastane yatağı modeli** (`.usdz`, gerçek 3B model) | Kaydetme / bölümler |
-| Koridorda parlayan **anahtar** — al, kapıyı aç, kaç  | Envanter UI'si      |
-| PC: WASD + fare, pointer lock                        | Çoklu dil           |
-| Mobil: sanal joystick + sürükleyerek bakma           |                     |
-| Anahtar bulunamazsa ipucu (18 sn sonra)              |                     |
-| Başarı ekranı ve "Yeniden oyna"                      |                     |
+| Koridor                        | Yatakhane                                |
+| ------------------------------ | ---------------------------------------- |
+| ![](docs/onizleme/koridor.png) | ![](docs/onizleme/yatakhane.png)         |
+| **Sınıf**                      | **Öğretmenler odası**                    |
+| ![](docs/onizleme/sinif.png)   | ![](docs/onizleme/ogretmenler-odasi.png) |
+
+## Durum: v0.4.0 — 50 aşama, odalar ve dosyalar
+
+Oyun **50 aşamadan** oluşuyor ve artık sadece bir koridor değil. Her aşamada:
+
+- koridorun uzunluğu, genişliği ve tavan yüksekliği,
+- **kaç oda** olduğu (2 → 6) ve **hangi tarafta** durdukları,
+- odaların tipi: **yatakhane**, **sınıf**, **öğretmenler odası**,
+- odaların boyutu, aydınlatma rengi ve sis yoğunluğu,
+- **kaç dosya** aradığın (1 → 4) ve başlangıç noktan (bazen bir odanın içinde)
+
+değişiyor. İlerlemen tarayıcıda saklanır; kaldığın aşamadan devam edersin.
+
+| Var                                                      | Henüz yok           |
+| -------------------------------------------------------- | ------------------- |
+| Büyük açılış menüsü: **Bilgisayar / Mobil** seçimi       | Görevli (NPC)       |
+| Seçimden sonra otomatik **tam ekran**                    | Ses ve müzik        |
+| **50 aşama**, her biri farklı yerleşim                   | Kaydetme / bölümler |
+| **Odalar**: yatakhane, sınıf, öğretmenler odası          | Envanter UI'si      |
+| **Kendi tasarladığımız yatak** — kodla üretilen 3B ranza | Çoklu dil           |
+| Odalarda **dosya arama** — hepsi toplanınca kapı açılır  |                     |
+| HUD'da `AŞAMA n / 50` ve `DOSYA x / y` sayacı            |                     |
+| PC: WASD + fare, pointer lock                            |                     |
+| Mobil: sanal joystick + sürükleyerek bakma               |                     |
+| Başarı ekranı ve sonraki aşamaya geçiş                   |                     |
 
 ## Kontroller
 
 **Bilgisayar**
 
-| Tuş             | İşlev                   |
-| --------------- | ----------------------- |
-| `W` `A` `S` `D` | Yürü                    |
-| `Shift`         | Koş                     |
-| Fare            | Etrafına bak            |
-| `E`             | Anahtarı al / kapıyı aç |
-| `Esc`           | Fareyi serbest bırak    |
+| Tuş             | İşlev                  |
+| --------------- | ---------------------- |
+| `W` `A` `S` `D` | Yürü                   |
+| `Shift`         | Koş                    |
+| Fare            | Etrafına bak           |
+| `E`             | Dosyayı al / kapıyı aç |
+| `Esc`           | Fareyi serbest bırak   |
 
 **Mobil**
 
-| Dokunuş                | İşlev                   |
-| ---------------------- | ----------------------- |
-| Sol alttaki joystick   | Yürü                    |
-| Sağ tarafı sürükle     | Etrafına bak            |
-| Sağ alttaki sarı buton | Anahtarı al / kapıyı aç |
+| Dokunuş                | İşlev                  |
+| ---------------------- | ---------------------- |
+| Sol alttaki joystick   | Yürü                   |
+| Sağ tarafı sürükle     | Etrafına bak           |
+| Sağ alttaki sarı buton | Dosyayı al / kapıyı aç |
 
-Anahtar, ranzalardan birinin **koridor tarafında**, altın rengi parlıyor durur. Her aşamada
-farklı bir ranzanın yanında.
+Dosyalar odaların içinde, mobilyanın üstünde hafifçe parlar. Yanına geldiğinde ekranın
+altında `E — Dosyayı al` yazar. Hepsini topladığında koridorun sonundaki kırmızı kapı açılır.
+
+Odalar kapısız değil: koridordan her odaya **kapı boşluğundan** girilir, duvarların
+içinden geçemezsin. Oda mobilyaları (ranza, sıra, dolap) çarpışma hesabına dahil değil;
+aynı masanın etrafında dolaşabilirsin.
 
 ## Teknoloji
 
-| Katman   | Seçim                                            |
-| -------- | ------------------------------------------------ |
-| 3B motor | [Three.js](https://threejs.org) 0.187            |
-| Model    | `.usdz` (USDLoader) — `public/Hospital_Bed.usdz` |
-| Çatı     | [Next.js 16](https://nextjs.org) (App Router)    |
-| Dil      | TypeScript 5.9 (strict)                          |
-| Arayüz   | React 19                                         |
-| Test     | Vitest 5 + Testing Library                       |
-| Lint     | ESLint 10 + `eslint-config-next`                 |
-| Biçim    | Prettier 3                                       |
-| CI       | GitHub Actions                                   |
+| Katman   | Seçim                                         |
+| -------- | --------------------------------------------- |
+| 3B motor | [Three.js](https://threejs.org) 0.187         |
+| Yatak    | Kodla üretilen geometri (harici model yok)    |
+| Çatı     | [Next.js 16](https://nextjs.org) (App Router) |
+| Dil      | TypeScript 5.9 (strict)                       |
+| Arayüz   | React 19                                      |
+| Test     | Vitest 5 + Testing Library                    |
+| Lint     | ESLint 10 + `eslint-config-next`              |
+| Biçim    | Prettier 3                                    |
+| CI       | GitHub Actions                                |
 
 ## Gereksinimler
 
@@ -102,7 +125,7 @@ npm run validate   # lint + typecheck + test + build (push öncesi)
 `yetimhane.html` — Three.js gömülü, **tek dosya**, internet gerektirmez. Kurulum yok, build
 yok, sunucu yok: dosyayı çift tıkla, oyun açılır. Telefona/USB'ye kopyalayıp paylaşabilirsin.
 
-- Yaklaşık 4,3 MB — Three.js **ve hastane yatağı modeli** gömülü (harici istek yok)
+- Yaklaşık 1 MB — Three.js gömülü (harici model/istek yok)
 - `file://` ile çalışır — ES modülü kullanmadığı için tarayıcı CORS engeline takılmaz
 - WebGL yoksa oyun çökmez, açıklayıcı mesaj gösterir
 
@@ -149,19 +172,20 @@ npm run build:standalone
 │   │   ├── page.tsx              # "/" rotası — oyunu yerleştirir
 │   │   └── globals.css           # HUD, başlangıç ekranı, ipucu stilleri
 │   ├── game/
-│   │   └── engine.ts             # OYUN MOTORU: sahne, anahtar, menü, kontroller
+│   │   ├── engine.ts             # OYUN MOTORU: sahne, odalar, dosyalar, menü, kontroller
+│   │   ├── levels.ts             # 50 aşamanın üreteci (oda sayısı, tipi, dosya sayısı)
+│   │   ├── furniture.ts          # kodla çizilen mobilya: ranza, sıra, dolap
+│   │   └── nav.ts                # yürünebilirlik + BFS ile ulaşılabilirlik
 │   ├── components/
 │   │   └── game/GameCanvas.tsx   # motoru React'e bağlayan ince sarmalayıcı
 │   └── lib/                      # çatıdan bağımsız mantık (kolay test edilir)
 │       ├── site.ts               # site meta bilgisi + başlık yardımcısı
 │       └── site.test.ts
-├── public/
-│   └── Hospital_Bed.usdz         # hastane yatağı modeli (USDZ, 2,8 MB)
 ├── standalone/
 │   ├── entry.ts                  # tek dosya sürümünün giriş noktası
 │   └── yetimhane.template.html   # tek dosya sürümünün şablonu
 ├── scripts/
-│   └── build-standalone.mjs      # motoru + modeli gömüp yetimhane.html üretir
+│   └── build-standalone.mjs      # motoru gömüp yetimhane.html üretir
 ├── yetimhane.html                # üretilen tek dosyalık oyun (paylaşıma hazır)
 ├── eslint.config.mjs             # ESLint flat config
 ├── next.config.ts
@@ -217,7 +241,9 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 ## Yol haritası
 
 - [x] Anahtar toplama ve kapının açılması
-- [x] 15 aşama ve ilerleme kaydı
+- [x] 50 aşama ve ilerleme kaydı
+- [x] Odalar (yatakhane / sınıf / öğretmenler odası) ve dosya arama
+- [x] Kendi çizdiğimiz yatak — harici 3B model bağımlılığı kaldırıldı
 - [x] Ana menü ve PC/Mobil seçimi
 - [ ] Görevli/NPC devriye ve yakalanma
 - [ ] Ses tasarımı (ayak sesi, kapı gıcırtısı, ortam)

@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type * as THREE from "three";
 
+import { TOTAL_LEVELS } from "./levels";
 import { createGame } from "./engine";
 
-/**
- * jsdom'da WebGL yok; motor `rendererFactory` üzerinden sahte renderer alıyor.
- */
+/** jsdom'da WebGL yok; motor `rendererFactory` üzerinden sahte renderer alıyor. */
 function makeFakeRenderer() {
   return {
     domElement: document.createElement("canvas"),
@@ -59,11 +58,11 @@ describe("createGame", () => {
     game.dispose();
   });
 
-  it("anahtar durumunu HUD'da gösterir", () => {
+  it("dosya sayacını gösterir", () => {
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-key-status")?.textContent).toContain("Anahtar yok");
+    expect(mount.querySelector(".yh-file-status")?.textContent).toMatch(/DOSYA 0 \/ \d/);
 
     game.dispose();
   });
@@ -88,36 +87,34 @@ describe("createGame", () => {
 });
 
 describe("aşama sistemi", () => {
-  it("HUD'da 15 aşamadan birini gösterir", () => {
+  it("HUD'da 50 aşamadan birini gösterir", () => {
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-level")?.textContent).toMatch(/AŞAMA \d+ \/ 15/);
+    expect(mount.querySelector(".yh-level")?.textContent).toMatch(/AŞAMA \d+ \/ 50/);
 
     game.dispose();
   });
 
-  it("ilerlemeyi localStorage'da tutar", () => {
-    window.localStorage.setItem("yetimhane:level", "7");
+  it("ilerlemeyi localStorage'dan okur", () => {
+    window.localStorage.setItem("yetimhane:level", "27");
 
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-level")?.textContent).toContain("7");
+    expect(mount.querySelector(".yh-level")?.textContent).toContain("AŞAMA 27 / 50");
 
     game.dispose();
     window.localStorage.clear();
   });
-});
 
-describe("tüm aşamalar kurulabilir", () => {
-  it.each(Array.from({ length: 15 }, (_, i) => i + 1))("aşama %i sahneye kurulur", (level) => {
+  it.each([1, 7, 25, 41, TOTAL_LEVELS])("aşama %i sahneye kurulur", (level) => {
     window.localStorage.setItem("yetimhane:level", String(level));
 
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-level")?.textContent).toContain(`AŞAMA ${level} / 15`);
+    expect(mount.querySelector(".yh-level")?.textContent).toContain(`AŞAMA ${level} / 50`);
     expect(mount.querySelector("canvas")).not.toBeNull();
 
     game.dispose();

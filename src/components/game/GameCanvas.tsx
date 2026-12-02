@@ -15,7 +15,7 @@ export default function GameCanvas() {
     const mount = mountRef.current;
     if (!mount) return;
 
-    const game = createGame({ mount, bedModelUrl: "/Hospital_Bed.usdz" });
+    const game = createGame({ mount });
     return () => game.dispose();
   }, []);
 

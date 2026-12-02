@@ -2,22 +2,22 @@
  * Yetimhane — oyun motoru.
  *
  * Çatıdan bağımsız vanilla TypeScript. Hem Next.js uygulaması hem de tek
- * dosyalık HTML sürümü aynı motoru kullanır; böylece iki kopya kod ayrışmaz.
+ * dosyalık HTML sürümü aynı motoru kullanır.
  *
- * 15 aşama, her aşamada farklı koridor / anahtar yeri / atmosfer.
+ * 50 aşama: koridor + odalar (yatakhane / sınıf / öğretmenler odası).
+ * Odalarda dosya aranır, hepsi toplanınca çıkış kapısı açılır.
  */
 import * as THREE from "three";
-import { USDLoader } from "three/examples/jsm/loaders/USDLoader.js";
 
-import { TOTAL_LEVELS, makeLevel, type BedSlot } from "./levels";
+import { buildFurniture } from "./furniture";
+import { ROOM_LABELS, TOTAL_LEVELS, levelFileCount, makeLevel } from "./levels";
+import { isWalkable } from "./nav";
 
 export type ControlMode = "desktop" | "mobile";
 
 export interface GameOptions {
   /** Oyunun kurulacağı kapsayıcı. */
   mount: HTMLElement;
-  /** Hastane yatağı modeli (.usdz). Verilmezse prosedürel yatak kullanılır. */
-  bedModelUrl?: string;
   /** Test ortamları için renderer üretimi. Varsayılan: THREE.WebGLRenderer. */
   rendererFactory?: () => THREE.WebGLRenderer | null;
 }
@@ -27,17 +27,11 @@ export interface GameHandle {
 }
 
 const EYE_HEIGHT = 1.65;
-const PLAYER_MARGIN = 0.45;
-const WALK_SPEED = 2.3;
-const RUN_SPEED = 4.2;
-const INTERACT_DISTANCE = 2.6;
-const KEY_HINT_DELAY = 12_000;
-const MODEL_TIMEOUT = 9_000;
-const MAX_Z = 6;
+const WALK_SPEED = 2.4;
+const RUN_SPEED = 4.3;
+const INTERACT_DISTANCE = 2.4;
 const PROGRESS_KEY = "yetimhane:level";
 const STYLE_ID = "yetimhane-styles";
-
-type BedStatus = "bekliyor" | "yükleniyor" | "model" | "yedek" | "gecikme";
 
 interface UiRefs {
   host: HTMLDivElement;
@@ -48,7 +42,7 @@ interface UiRefs {
   startMobile: HTMLButtonElement;
   hud: HTMLDivElement;
   levelLabel: HTMLSpanElement;
-  keyStatus: HTMLSpanElement;
+  fileStatus: HTMLSpanElement;
   prompt: HTMLDivElement;
   hint: HTMLDivElement;
   pause: HTMLDivElement;
@@ -61,27 +55,24 @@ interface UiRefs {
   stickKnob: HTMLDivElement;
   lookPad: HTMLDivElement;
   interactBtn: HTMLButtonElement;
-  debug: HTMLDivElement;
 }
 
-interface Bounds {
-  halfWidth: number;
-  minZ: number;
-  maxZ: number;
-  height: number;
+interface GameFile {
+  object: THREE.Group;
+  position: THREE.Vector3;
+  collected: boolean;
 }
 
-export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions): GameHandle {
+export function createGame({ mount, rendererFactory }: GameOptions): GameHandle {
   injectStyles();
-
   const ui = buildUi(mount);
 
   // --- Sahne ---------------------------------------------------------
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x04050a);
 
-  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 140);
-  camera.position.set(0, EYE_HEIGHT, MAX_Z - 1.2);
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.08, 160);
+  camera.position.set(0, EYE_HEIGHT, 4.8);
 
   const makeRenderer =
     rendererFactory ??
@@ -113,38 +104,32 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
   };
   resize();
 
-  scene.add(new THREE.AmbientLight(0x223046, 0.65));
-  scene.add(new THREE.HemisphereLight(0x3b4a68, 0x0a0c12, 0.6));
+  scene.add(new THREE.AmbientLight(0x2a3a55, 1.5));
+  scene.add(new THREE.HemisphereLight(0x44557a, 0x0d1018, 1.1));
 
   // --- Durum ---------------------------------------------------------
   const state = {
     level: 1,
     config: makeLevel(1),
-    bounds: { halfWidth: 2.4, minZ: -8, maxZ: MAX_Z, height: 3.1 } as Bounds,
     mode: null as ControlMode | null,
     running: false,
     won: false,
-    hasKey: false,
+    filesTotal: 0,
+    filesTaken: 0,
     doorOpen: false,
     yaw: 0,
     pitch: 0,
     walkTime: 0,
-    keyPosition: new THREE.Vector3(),
     exitZ: 0,
-    keyAcquiredAt: null as number | null,
+    firstFileAt: null as number | null,
     ambientHint: null as string | null,
   };
 
   let levelGroup: THREE.Group | null = null;
-  let bedContainer: THREE.Group | null = null;
-  let keyGroup: THREE.Group | null = null;
-  let keyLight: THREE.PointLight | null = null;
+  let files: GameFile[] = [];
   let exitDoor: THREE.Mesh | null = null;
   let exitPivot: THREE.Group | null = null;
   let flickerLights: { light: THREE.PointLight; base: number; phase: number }[] = [];
-  let bedTemplate: THREE.Group | null = null;
-  let bedStatus: BedStatus = bedModelUrl ? "yükleniyor" : "yedek";
-  let currentSlots: BedSlot[] = [];
 
   const timer = new THREE.Timer();
   const keys = new Set<string>();
@@ -156,7 +141,7 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
   let lastPrompt: string | null = null;
   let lastHint: string | null = null;
 
-  // --- Kalıcı ilerleme ------------------------------------------------
+  // --- İlerleme -------------------------------------------------------
   const readProgress = (): number => {
     try {
       const raw = window.localStorage.getItem(PROGRESS_KEY);
@@ -169,14 +154,13 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
 
   const writeProgress = (level: number) => {
     try {
-      const saved = readProgress();
-      window.localStorage.setItem(PROGRESS_KEY, String(Math.max(saved, level)));
+      window.localStorage.setItem(PROGRESS_KEY, String(Math.min(Math.max(level, 1), TOTAL_LEVELS)));
     } catch {
-      /* gizli mod / depolama kapalı — sorun değil */
+      /* depolama kapalı */
     }
   };
 
-  // --- Arayüz yardımcıları --------------------------------------------
+  // --- Arayüz ---------------------------------------------------------
   const setPrompt = (text: string | null) => {
     if (text === lastPrompt) return;
     lastPrompt = text;
@@ -192,27 +176,16 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
     ui.hint.hidden = text === null;
   };
 
-  const updateKeyHud = () => {
-    ui.keyStatus.textContent = state.hasKey ? "🔑 Anahtar sende" : "🔑 Anahtar yok";
-    ui.keyStatus.classList.toggle("yh-has-key", state.hasKey);
-  };
-
-  const updateLevelHud = () => {
+  const updateHud = () => {
     ui.levelLabel.textContent = `AŞAMA ${state.level} / ${TOTAL_LEVELS}`;
-    ui.menuNote.textContent = `Seçim yaptığında oyun tam ekran açılır. ${state.config.subtitle}`;
+    ui.fileStatus.textContent = `📄 DOSYA ${state.filesTaken} / ${state.filesTotal}`;
+    ui.fileStatus.classList.toggle("yh-complete", state.filesTaken >= state.filesTotal);
   };
 
-  const updateDebug = () => {
-    if (ui.debug.hidden) return;
-    ui.debug.textContent = `aşama ${state.level} · yatak: ${bedStatus} · anahtar: ${state.hasKey ? "alındı" : "duruyor"}`;
-  };
-
-  // --- Seviye inşası ---------------------------------------------------
+  // --- Seviye ---------------------------------------------------------
   const disposeObject = (object: THREE.Object3D) => {
     object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
-      // Modelden klonlanan yatakların geometri/materyalleri şablonla paylaşılır.
-      if (child.userData.yhShared) return;
       child.geometry.dispose();
       const materials = Array.isArray(child.material) ? child.material : [child.material];
       for (const material of materials) {
@@ -230,129 +203,30 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
       scene.remove(levelGroup);
     }
     levelGroup = null;
-    bedContainer = null;
-    keyGroup = null;
-    keyLight = null;
+    files = [];
     exitDoor = null;
     exitPivot = null;
     flickerLights = [];
-  };
-
-  /** Prosedürel hastane yatağı — model yüklenmese de her zaman görünür. */
-  const addFallbackBeds = (container: THREE.Group, slots: BedSlot[]) => {
-    const metal = new THREE.MeshStandardMaterial({
-      color: 0x9aa4b4,
-      metalness: 0.6,
-      roughness: 0.45,
-    });
-    const sheet = new THREE.MeshStandardMaterial({ color: 0xeef2f8, roughness: 0.95 });
-    const pillowMat = new THREE.MeshStandardMaterial({ color: 0xd9e2f0, roughness: 1 });
-
-    for (const slot of slots) {
-      const bed = new THREE.Group();
-
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 2.0), metal);
-      frame.position.y = 0.52;
-      bed.add(frame);
-
-      for (const dx of [-0.4, 0.4]) {
-        for (const dz of [-0.85, 0.85]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.08), metal);
-          leg.position.set(dx, 0.26, dz);
-          bed.add(leg);
-        }
-      }
-
-      const mattress = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.16, 1.9), sheet);
-      mattress.position.y = 0.66;
-      bed.add(mattress);
-
-      const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.42), pillowMat);
-      pillow.position.set(0, 0.79, -0.62);
-      bed.add(pillow);
-
-      // Yan korkuluk
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 1.1), metal);
-      rail.position.set(0.47, 0.82, 0.1);
-      bed.add(rail);
-
-      bed.position.set(slot.x, 0, slot.z);
-      bed.rotation.y = slot.rotation;
-      container.add(bed);
-    }
-  };
-
-  const fillBeds = (container: THREE.Group, slots: BedSlot[]) => {
-    // Önce temizle.
-    for (const child of [...container.children]) {
-      disposeObject(child);
-      container.remove(child);
-    }
-
-    if (bedTemplate) {
-      try {
-        for (const slot of slots) {
-          const bed = bedTemplate.clone(true);
-          bed.traverse((child) => {
-            child.userData.yhShared = true;
-          });
-          bed.position.set(slot.x, 0, slot.z);
-          bed.rotation.y = slot.rotation;
-          container.add(bed);
-        }
-
-        // Güvenlik kontrolü: klonlar gerçekten makul bir hacim kaplıyor mu?
-        const box = new THREE.Box3().setFromObject(container);
-        const size = box.getSize(new THREE.Vector3());
-        const sane =
-          Number.isFinite(size.x) &&
-          Number.isFinite(size.y) &&
-          size.x > 0.3 &&
-          size.y > 0.2 &&
-          size.z > 0.3;
-
-        if (!sane) throw new Error("yatak modeli geçersiz hacim");
-        bedStatus = "model";
-        updateDebug();
-        return;
-      } catch {
-        for (const child of [...container.children]) {
-          disposeObject(child);
-          container.remove(child);
-        }
-        bedStatus = "yedek";
-      }
-    }
-
-    addFallbackBeds(container, slots);
-    updateDebug();
   };
 
   const buildLevel = (index: number) => {
     disposeLevel();
 
     const config = makeLevel(index);
-    const minZ = MAX_Z - config.length;
-
     state.level = index;
     state.config = config;
-    state.bounds = {
-      halfWidth: config.halfWidth,
-      minZ,
-      maxZ: MAX_Z,
-      height: config.height,
-    };
-    state.exitZ = config.exitZ;
-    state.keyPosition.set(config.key.x, config.key.y, config.key.z);
-    state.hasKey = false;
+    state.filesTotal = levelFileCount(config);
+    state.filesTaken = 0;
     state.doorOpen = false;
     state.won = false;
-    state.keyAcquiredAt = null;
-    state.ambientHint = null;
     state.yaw = 0;
     state.pitch = 0;
     state.walkTime = 0;
-    camera.position.set(0, EYE_HEIGHT, MAX_Z - 1.2);
+    state.firstFileAt = null;
+    state.ambientHint = null;
+    state.exitZ = config.exitZ;
+
+    camera.position.set(config.spawn.x, EYE_HEIGHT, config.spawn.z);
     camera.rotation.set(0, 0, 0, "YXZ");
 
     scene.fog = new THREE.FogExp2(0x04050a, config.fogDensity);
@@ -361,52 +235,94 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
     scene.add(group);
     levelGroup = group;
 
-    const { halfWidth, height } = config;
-    const length = config.length;
-    const centerZ = (MAX_Z + minZ) / 2;
+    const { halfWidth, height, length, minZ, maxZ } = config;
+    const centerZ = (maxZ + minZ) / 2;
     const width = halfWidth * 2;
 
     const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x3c4150, roughness: 0.92 });
+    const roomWallMaterial = new THREE.MeshStandardMaterial({ color: 0x44495a, roughness: 0.9 });
+    const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x3a4152, roughness: 0.96 });
+    const roomFloorMaterial = new THREE.MeshStandardMaterial({ color: 0x424a5e, roughness: 0.95 });
+    const ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0x1d212b, roughness: 1 });
     const metalMaterial = new THREE.MeshStandardMaterial({ color: 0x191d24, roughness: 0.7 });
 
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, length),
-      new THREE.MeshStandardMaterial({ color: 0x2b3140, roughness: 0.96 }),
-    );
+    // --- Koridor ------------------------------------------------------
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length), floorMaterial);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, centerZ);
     group.add(floor);
 
-    const ceiling = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, length),
-      new THREE.MeshStandardMaterial({ color: 0x15181f, roughness: 1 }),
-    );
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(width, length), ceilingMaterial);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(0, height, centerZ);
     group.add(ceiling);
 
-    for (const side of [-1, 1]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.2, height, length), wallMaterial);
-      wall.position.set(side * halfWidth, height / 2, centerZ);
-      group.add(wall);
+    // Koridor duvarları — oda kapılarının olduğu yerlerde boşluk bırakılır.
+    for (const side of [-1, 1] as const) {
+      const doors = config.rooms
+        .filter((room) => room.side === side)
+        .slice()
+        .sort((a, b) => b.z - a.z);
+
+      let cursor = maxZ;
+      for (const room of doors) {
+        const top = room.z + room.doorWidth / 2;
+        const bottom = room.z - room.doorWidth / 2;
+
+        if (cursor > top) {
+          const segmentLength = cursor - top;
+          const wall = new THREE.Mesh(
+            new THREE.BoxGeometry(0.2, height, segmentLength),
+            wallMaterial,
+          );
+          wall.position.set(side * halfWidth, height / 2, (cursor + top) / 2);
+          group.add(wall);
+        }
+
+        // Kapı üstü lento
+        const headerHeight = height - 2.15;
+        if (headerHeight > 0.05) {
+          const header = new THREE.Mesh(
+            new THREE.BoxGeometry(0.2, headerHeight, room.doorWidth),
+            wallMaterial,
+          );
+          header.position.set(side * halfWidth, 2.15 + headerHeight / 2, room.z);
+          group.add(header);
+        }
+
+        // Kapı kasası
+        for (const dz of [-room.doorWidth / 2, room.doorWidth / 2]) {
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.15, 0.08), metalMaterial);
+          frame.position.set(side * halfWidth, 1.075, room.z + dz);
+          group.add(frame);
+        }
+
+        cursor = bottom;
+      }
+
+      if (cursor > minZ) {
+        const segmentLength = cursor - minZ;
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(0.2, height, segmentLength),
+          wallMaterial,
+        );
+        wall.position.set(side * halfWidth, height / 2, (cursor + minZ) / 2);
+        group.add(wall);
+      }
     }
 
-    for (const z of [MAX_Z, minZ]) {
+    // Koridor uçları
+    for (const z of [maxZ, minZ]) {
       const cap = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.2), wallMaterial);
       cap.position.set(0, height / 2, z);
       group.add(cap);
     }
 
-    for (const z of config.sideDoors) {
-      for (const side of [-1, 1]) {
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.15, 1), metalMaterial);
-        door.position.set(side * (halfWidth - 0.11), 1.075, z);
-        group.add(door);
-      }
-    }
+    // Koridor lambaları
+    const lampCount = Math.max(3, Math.round(length / 5));
+    for (let l = 0; l < lampCount; l++) {
+      const z = Math.round((maxZ - 2 - l * (length / lampCount)) * 10) / 10;
 
-    // Lambalar
-    config.lampPositions.forEach((z, lampIndex) => {
       const lamp = new THREE.Mesh(
         new THREE.PlaneGeometry(0.7, 0.7),
         new THREE.MeshBasicMaterial({ color: config.lampColor }),
@@ -415,50 +331,63 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
       lamp.position.set(0, height - 0.06, z);
       group.add(lamp);
 
-      const light = new THREE.PointLight(config.lampColor, 10, 13, 2);
+      const light = new THREE.PointLight(config.lampColor, 22, 15, 2);
       light.position.set(0, height - 0.35, z);
       group.add(light);
 
-      if (config.flickerIndexes.includes(lampIndex)) {
-        flickerLights.push({ light, base: light.intensity, phase: lampIndex * 1.7 });
+      if (l % 2 === 1) {
+        flickerLights.push({ light, base: light.intensity, phase: l * 1.7 });
       }
-    });
+    }
 
-    // Yataklar
-    const beds = new THREE.Group();
-    group.add(beds);
-    bedContainer = beds;
-    currentSlots = config.beds;
-    fillBeds(beds, config.beds);
+    // --- Odalar -------------------------------------------------------
+    for (const room of config.rooms) {
+      const roomCenterX = room.side * (halfWidth + room.width / 2);
 
-    // Anahtar
-    const key = new THREE.Group();
-    const keyMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffcf4d,
-      emissive: 0xffa000,
-      emissiveIntensity: 1.1,
-      metalness: 0.8,
-      roughness: 0.3,
-    });
+      const roomFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(room.width, room.depth),
+        roomFloorMaterial,
+      );
+      roomFloor.rotation.x = -Math.PI / 2;
+      roomFloor.position.set(roomCenterX, 0.002, room.z);
+      group.add(roomFloor);
 
-    key.add(new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.024, 12, 24), keyMaterial));
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.03), keyMaterial);
-    shaft.position.y = -0.16;
-    key.add(shaft);
-    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.03, 0.03), keyMaterial);
-    tooth.position.set(0.045, -0.24, 0);
-    key.add(tooth);
+      const roomCeiling = new THREE.Mesh(
+        new THREE.PlaneGeometry(room.width, room.depth),
+        ceilingMaterial,
+      );
+      roomCeiling.rotation.x = Math.PI / 2;
+      roomCeiling.position.set(roomCenterX, height - 0.002, room.z);
+      group.add(roomCeiling);
 
-    key.position.copy(state.keyPosition);
-    group.add(key);
-    keyGroup = key;
+      const backWall = new THREE.Mesh(
+        new THREE.BoxGeometry(0.2, height, room.depth),
+        roomWallMaterial,
+      );
+      backWall.position.set(room.side * (halfWidth + room.width), height / 2, room.z);
+      group.add(backWall);
 
-    const glow = new THREE.PointLight(0xffb52e, 3, 4, 2);
-    glow.position.copy(state.keyPosition).add(new THREE.Vector3(0, 0.25, 0));
-    group.add(glow);
-    keyLight = glow;
+      for (const dz of [-room.depth / 2, room.depth / 2]) {
+        const sideWall = new THREE.Mesh(
+          new THREE.BoxGeometry(room.width, height, 0.2),
+          roomWallMaterial,
+        );
+        sideWall.position.set(roomCenterX, height / 2, room.z + dz);
+        group.add(sideWall);
+      }
 
-    // Çıkış kapısı
+      // Mobilya + dosya yerleri
+      const { group: furniture, anchors } = buildFurniture(room, halfWidth, height);
+      group.add(furniture);
+
+      for (let f = 0; f < room.files; f++) {
+        const anchor = anchors[f] ?? anchors[0];
+        if (!anchor) continue;
+        files.push(createFile(anchor, group));
+      }
+    }
+
+    // --- Çıkış kapısı -------------------------------------------------
     const pivot = new THREE.Group();
     pivot.position.set(-0.62, 0, config.exitZ);
     group.add(pivot);
@@ -477,7 +406,7 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
     pivot.add(doorMesh);
     exitDoor = doorMesh;
 
-    const exitLight = new THREE.PointLight(0xff3b3b, 4, 7, 2);
+    const exitLight = new THREE.PointLight(0xff3b3b, 8, 8, 2);
     exitLight.position.set(0, 1.9, config.exitZ + 0.8);
     group.add(exitLight);
 
@@ -488,73 +417,51 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
     sign.position.set(0, 2.6, config.exitZ + 0.07);
     group.add(sign);
 
-    updateLevelHud();
-    updateKeyHud();
-    updateDebug();
+    updateHud();
     setPrompt(null);
     setHint(null);
+    ui.menuNote.textContent = `Seçim yaptığında oyun tam ekran açılır. ${config.subtitle}`;
+    announceRooms();
   };
 
-  // --- Yatak modelini bir kez yükle ------------------------------------
-  if (bedModelUrl) {
-    const loader = new USDLoader();
+  /** Dosya: masaya bırakılmış, hafifçe parlayan kâğıt. */
+  const createFile = (anchor: THREE.Vector3, container: THREE.Group): GameFile => {
+    const object = new THREE.Group();
 
-    const onModel = (model: THREE.Object3D) => {
-      try {
-        const prepared = new THREE.Group();
-        const measure = new THREE.Box3().setFromObject(model);
-        const size = measure.getSize(new THREE.Vector3());
-        const longest = Math.max(size.x, size.y, size.z) || 1;
+    const paper = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.02, 0.36),
+      new THREE.MeshStandardMaterial({
+        color: 0xf6f2e4,
+        emissive: 0xffe9a8,
+        emissiveIntensity: 0.55,
+        roughness: 0.85,
+      }),
+    );
+    object.add(paper);
 
-        model.scale.setScalar(2.1 / longest);
-        model.updateMatrixWorld(true);
+    const seal = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.004, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0xff5544 }),
+    );
+    seal.position.set(0.05, 0.012, 0.08);
+    object.add(seal);
 
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        model.position.set(-center.x, -box.min.y, -center.z);
+    object.position.copy(anchor);
+    object.position.y += 0.02;
+    container.add(object);
 
-        // Görünürlük sağlamlaştırması: bazı USDZ materyalleri şeffaf/tek yüzlü
-        // gelir ya da normalleri eksiktir; bunlar modeli görünmez kılabilir.
-        model.traverse((child) => {
-          if (!(child instanceof THREE.Mesh)) return;
-          if (!child.geometry.getAttribute("normal")) child.geometry.computeVertexNormals();
+    return { object, position: object.position.clone(), collected: false };
+  };
 
-          const materials = Array.isArray(child.material) ? child.material : [child.material];
-          for (const material of materials) {
-            material.side = THREE.DoubleSide;
-            material.transparent = false;
-            material.opacity = 1;
-            material.depthWrite = true;
-            material.needsUpdate = true;
-          }
-        });
-
-        prepared.add(model);
-
-        bedTemplate = prepared;
-        if (bedContainer) fillBeds(bedContainer, currentSlots);
-      } catch {
-        bedStatus = "yedek";
-        updateDebug();
-      }
-    };
-
-    loader.load(bedModelUrl, onModel, undefined, () => {
-      bedStatus = "yedek";
-      updateDebug();
-    });
-
-    // Model çok gecikirse prosedürel yataklarla devam et.
+  const announceRooms = () => {
+    const labels = state.config.rooms.map((room) => ROOM_LABELS[room.type]);
+    const unique = [...new Set(labels)];
+    state.ambientHint = `${unique.join(" · ")} — ${state.filesTotal} dosya bul.`;
+    setHint(state.ambientHint);
     window.setTimeout(() => {
-      if (!bedTemplate) {
-        bedStatus = "gecikme";
-        updateDebug();
-      }
-    }, MODEL_TIMEOUT);
-  }
-
-  // --- Aşamayı kur -----------------------------------------------------
-  buildLevel(readProgress());
+      if (state.ambientHint) setHint(null);
+    }, 5000);
+  };
 
   // --- Tam ekran -------------------------------------------------------
   const enterFullscreen = async () => {
@@ -575,41 +482,27 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
     }
   };
 
-  // --- Oyun akışı ------------------------------------------------------
+  // --- Akış ------------------------------------------------------------
   const start = (chosen: ControlMode) => {
     state.mode = chosen;
     state.running = true;
-    state.won = false;
     ui.menu.classList.add("yh-hidden");
     ui.hud.classList.remove("yh-hidden");
     ui.win.classList.add("yh-hidden");
     ui.touch.classList.toggle("yh-hidden", chosen !== "mobile");
+    ui.pause.classList.add("yh-hidden");
     document.body.classList.add("yh-playing");
 
-    if (chosen === "desktop") {
-      ui.pause.classList.add("yh-hidden");
-      gl.domElement.requestPointerLock?.();
-    } else {
-      ui.pause.classList.add("yh-hidden");
-    }
-
+    if (chosen === "desktop") gl.domElement.requestPointerLock?.();
     void enterFullscreen();
-    window.setTimeout(() => {
-      if (!state.hasKey && !state.won) {
-        state.ambientHint = "Anahtar ranzalardan birinin yanında parlıyor.";
-      }
-    }, KEY_HINT_DELAY);
   };
 
   const goToLevel = (index: number) => {
     buildLevel(index);
     writeProgress(index);
-    state.won = false;
     state.running = true;
     ui.win.classList.add("yh-hidden");
     ui.hud.classList.remove("yh-hidden");
-    setHint(null);
-    setPrompt(null);
     if (state.mode === "desktop") gl.domElement.requestPointerLock?.();
     else ui.touch.classList.remove("yh-hidden");
   };
@@ -618,24 +511,18 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
     state.doorOpen = true;
     state.won = true;
     state.running = false;
-    if (exitDoor) {
-      const material = exitDoor.material as THREE.MeshStandardMaterial;
-      material.emissiveIntensity = 2.4;
-    }
-    if (exitPivot) {
-      // Kapı içeri doğru açılır.
-      exitPivot.rotation.y = -Math.PI / 2.1;
-    }
+
+    if (exitDoor) (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 2.4;
+    if (exitPivot) exitPivot.rotation.y = -Math.PI / 2.1;
+
     writeProgress(state.level + 1);
     if (document.pointerLockElement) document.exitPointerLock();
 
     const isLast = state.level >= TOTAL_LEVELS;
     ui.winTitle.textContent = isLast ? "KAÇTIN" : `AŞAMA ${state.level} BİTTİ`;
     ui.winText.textContent = isLast
-      ? "15 aşamanın hepsini bitirdin. Koridorlar arkanda kaldı."
-      : state.level + 1 <= TOTAL_LEVELS
-        ? `Sıradaki aşama: ${state.level + 1} / ${TOTAL_LEVELS}`
-        : "";
+      ? `${TOTAL_LEVELS} aşamanın hepsini bitirdin. Tüm dosyalar sende.`
+      : `Sıradaki aşama: ${state.level + 1} / ${TOTAL_LEVELS}`;
     ui.winButton.textContent = isLast ? "Baştan oyna" : "Sonraki aşama";
 
     window.setTimeout(() => {
@@ -651,33 +538,46 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
   const interact = () => {
     if (!state.running || state.won) return;
 
-    const keyDistance = camera.position.distanceTo(state.keyPosition);
-    if (!state.hasKey && keyDistance < INTERACT_DISTANCE) {
-      state.hasKey = true;
-      state.keyAcquiredAt = performance.now();
-      state.ambientHint = null;
-      if (keyGroup) keyGroup.visible = false;
-      if (keyLight) keyLight.visible = false;
-      if (exitDoor) {
-        (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.4;
+    let nearest: GameFile | null = null;
+    let nearestDistance = INTERACT_DISTANCE;
+    for (const file of files) {
+      if (file.collected) continue;
+      const distance = camera.position.distanceTo(file.position);
+      if (distance < nearestDistance) {
+        nearest = file;
+        nearestDistance = distance;
       }
-      updateKeyHud();
-      updateDebug();
+    }
+
+    if (nearest) {
+      nearest.collected = true;
+      nearest.object.visible = false;
+      state.filesTaken += 1;
+      if (state.filesTaken === 1) state.firstFileAt = performance.now();
+      updateHud();
       setPrompt(null);
+
+      if (state.filesTaken >= state.filesTotal) {
+        setHint("Tüm dosyalar sende. Koridorun sonundaki kapıya git.");
+        if (exitDoor) (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5;
+      } else {
+        setHint(`Bir dosya daha. ${state.filesTaken}/${state.filesTotal} tamam.`);
+      }
       return;
     }
 
     const doorDistance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
-    if (doorDistance < INTERACT_DISTANCE) {
-      if (!state.hasKey) {
-        setHint("Kapı kilitli. Anahtarı bulman gerek.");
+    if (doorDistance < INTERACT_DISTANCE && !state.doorOpen) {
+      if (state.filesTaken < state.filesTotal) {
+        const remaining = state.filesTotal - state.filesTaken;
+        setHint(`Kapı kilitli. ${remaining} dosya daha bulman gerek.`);
         return;
       }
-      if (!state.doorOpen) completeLevel();
+      completeLevel();
     }
   };
 
-  // --- Girdi: masaüstü -------------------------------------------------
+  // --- Girdi -----------------------------------------------------------
   const clampPitch = () => {
     const limit = Math.PI / 2 - 0.05;
     state.pitch = Math.max(-limit, Math.min(limit, state.pitch));
@@ -712,7 +612,6 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
     }
   };
 
-  // --- Girdi: mobil ----------------------------------------------------
   const stickState = { active: false, id: -1, startX: 0, startY: 0 };
   const lookState = { active: false, id: -1, lastX: 0, lastY: 0 };
 
@@ -795,11 +694,7 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
   gl.domElement.addEventListener("click", onCanvasClick);
 
   ui.winButton.addEventListener("click", () => {
-    if (state.level >= TOTAL_LEVELS) {
-      goToLevel(1);
-    } else {
-      goToLevel(state.level + 1);
-    }
+    goToLevel(state.level >= TOTAL_LEVELS ? 1 : state.level + 1);
   });
 
   document.addEventListener("keydown", onKeyDown);
@@ -833,13 +728,6 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
       light.intensity = Math.max(0, base * (0.78 + noise));
     }
 
-    if (keyGroup && keyGroup.visible) {
-      keyGroup.rotation.y += delta * 1.6;
-      keyGroup.position.y = state.keyPosition.y + Math.sin(elapsed * 2.2) * 0.05;
-    }
-
-    const { bounds } = state;
-
     if (state.running) {
       let inputX = moveInput.x;
       let inputY = moveInput.y;
@@ -863,55 +751,66 @@ export function createGame({ mount, bedModelUrl, rendererFactory }: GameOptions)
           movement.normalize();
           const sprinting = keys.has("ShiftLeft") || keys.has("ShiftRight");
           const speed = sprinting ? RUN_SPEED : WALK_SPEED;
-          camera.position.addScaledVector(movement, speed * delta);
+          const step = speed * delta;
+
+          // Eksen eksen ilerle: duvara çarpınca kayarak devam et.
+          const nextX = camera.position.x + movement.x * step;
+          if (isWalkable(state.config, nextX, camera.position.z)) camera.position.x = nextX;
+
+          const nextZ = camera.position.z + movement.z * step;
+          if (isWalkable(state.config, camera.position.x, nextZ)) camera.position.z = nextZ;
+
           state.walkTime += delta * speed;
         }
       }
 
-      camera.position.x = THREE.MathUtils.clamp(
-        camera.position.x,
-        -(bounds.halfWidth - PLAYER_MARGIN),
-        bounds.halfWidth - PLAYER_MARGIN,
-      );
-      camera.position.z = THREE.MathUtils.clamp(
-        camera.position.z,
-        bounds.minZ + PLAYER_MARGIN,
-        bounds.maxZ - PLAYER_MARGIN,
-      );
-      camera.position.y = EYE_HEIGHT + (moving ? Math.sin(state.walkTime * 4.5) * 0.035 : 0);
+      camera.position.y = EYE_HEIGHT + (moving ? Math.sin(state.walkTime * 4.5) * 0.03 : 0);
       camera.rotation.set(state.pitch, state.yaw, 0, "YXZ");
 
-      const keyDistance = camera.position.distanceTo(state.keyPosition);
+      // Yakındaki dosya / kapı
+      let nearFile = false;
+      for (const file of files) {
+        if (file.collected) continue;
+        if (camera.position.distanceTo(file.position) < INTERACT_DISTANCE) {
+          nearFile = true;
+          break;
+        }
+      }
+
       const doorDistance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
       const nearDoor = doorDistance < INTERACT_DISTANCE;
-      const nearKey = !state.hasKey && keyDistance < INTERACT_DISTANCE;
 
-      if (nearKey) {
-        setPrompt(state.mode === "mobile" ? "Anahtarı al" : "E — Anahtarı al");
-      } else if (state.hasKey && nearDoor) {
-        setPrompt(state.mode === "mobile" ? "Kapıyı aç" : "E — Kapıyı aç");
+      if (nearFile) {
+        setPrompt(state.mode === "mobile" ? "Dosyayı al" : "E — Dosyayı al");
+      } else if (nearDoor) {
+        setPrompt(
+          state.mode === "mobile"
+            ? state.filesTaken >= state.filesTotal
+              ? "Kapıyı aç"
+              : "Kapı kilitli"
+            : state.filesTaken >= state.filesTotal
+              ? "E — Kapıyı aç"
+              : "E — Kapı kilitli",
+        );
       } else {
         setPrompt(null);
       }
 
-      const recentlyPickedKey =
-        state.hasKey &&
-        state.keyAcquiredAt !== null &&
-        performance.now() - state.keyAcquiredAt < 6000;
-
-      if (!state.hasKey && nearDoor) {
-        setHint("Kapı kilitli. Anahtarı bulman gerek.");
-      } else if (recentlyPickedKey) {
-        setHint("Anahtarı aldın. Koridorun sonundaki kapıya git.");
-      } else {
-        setHint(state.ambientHint);
+      if (nearDoor && state.filesTaken < state.filesTotal) {
+        setHint(`Kapı kilitli. ${state.filesTotal - state.filesTaken} dosya daha.`);
+      } else if (
+        state.firstFileAt !== null &&
+        performance.now() - state.firstFileAt < 4500 &&
+        state.filesTaken < state.filesTotal
+      ) {
+        setHint(`Dosya alındı. ${state.filesTaken}/${state.filesTotal}`);
       }
     }
 
     gl.render(scene, camera);
   };
 
-  updateKeyHud();
+  buildLevel(readProgress());
   animate();
 
   // --- Temizlik --------------------------------------------------------
@@ -953,7 +852,6 @@ function injectStyles() {
 .yh-canvas canvas { display: block; width: 100%; height: 100%; }
 .yh-hidden { display: none !important; }
 
-/* ---------- Menü ---------- */
 .yh-menu { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 1.8rem; padding: 2rem;
   background: radial-gradient(circle at 50% 40%, rgba(24, 30, 48, 0.92), rgba(4, 5, 10, 0.98)); }
@@ -961,33 +859,29 @@ function injectStyles() {
   letter-spacing: 0.26em; text-indent: 0.26em; text-shadow: 0 0 40px rgba(255, 59, 59, 0.35); }
 .yh-menu-sub { margin: -1rem 0 0; color: #98a3ba; font-size: clamp(0.85rem, 2.6vw, 1rem);
   letter-spacing: 0.16em; text-transform: uppercase; text-align: center; }
-.yh-menu-question { margin: 0; color: #dbe2f0; font-size: clamp(1rem, 3vw, 1.2rem);
-  letter-spacing: 0.05em; opacity: 0.85; }
+.yh-menu-question { margin: 0; color: #dbe2f0; font-size: clamp(1rem, 3vw, 1.2rem); opacity: 0.85; }
 .yh-menu-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; width: min(680px, 100%); }
 @media (max-width: 560px) { .yh-menu-buttons { grid-template-columns: 1fr; } }
 .yh-menu-btn { display: flex; flex-direction: column; align-items: center; gap: 0.45rem;
   padding: 1.5rem 1rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.16);
   background: linear-gradient(160deg, rgba(58,68,92,0.55), rgba(20,24,34,0.85)); color: inherit;
   font: inherit; font-size: clamp(1rem, 2.6vw, 1.12rem); font-weight: 600; letter-spacing: 0.06em;
-  cursor: pointer; transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease; }
+  cursor: pointer; transition: transform 0.15s ease, border-color 0.15s ease; }
 .yh-menu-btn:hover, .yh-menu-btn:focus-visible { transform: translateY(-3px);
-  border-color: rgba(255, 120, 120, 0.65); background: linear-gradient(160deg, rgba(88,48,58,0.6), rgba(24,18,22,0.9)); }
+  border-color: rgba(255, 120, 120, 0.65); }
 .yh-menu-btn small { font-weight: 400; opacity: 0.65; letter-spacing: 0; }
 .yh-menu-btn span.yh-emoji { font-size: 1.9rem; line-height: 1; }
 .yh-menu-note { margin: 0; color: #7f8aa3; font-size: 0.8rem; text-align: center; max-width: 34rem; }
 .yh-menu-error { color: #ffb3b3; font-size: 1.1rem; text-align: center; line-height: 1.8; }
 
-/* ---------- HUD ---------- */
 .yh-hud { position: absolute; top: 1.1rem; left: 1.25rem; z-index: 20; pointer-events: none;
   text-shadow: 0 2px 12px rgba(0,0,0,0.9); }
 .yh-hud-title { margin: 0; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.32em; }
 .yh-level { display: block; margin-top: 0.15rem; font-size: 0.72rem; letter-spacing: 0.22em; color: #7f8aa3; }
-.yh-key-status { display: inline-block; margin-top: 0.4rem; padding: 0.2rem 0.6rem; border-radius: 999px;
+.yh-file-status { display: inline-block; margin-top: 0.4rem; padding: 0.2rem 0.6rem; border-radius: 999px;
   border: 1px solid rgba(255,255,255,0.18); background: rgba(10,12,18,0.6); font-size: 0.78rem; color: #b9c3d8; }
-.yh-key-status.yh-has-key { color: #ffe08a; border-color: rgba(255, 197, 56, 0.7);
-  background: rgba(80, 60, 10, 0.55); }
-.yh-debug { position: absolute; top: 1.1rem; right: 1.25rem; z-index: 20; font-size: 0.7rem;
-  color: #6f7a92; font-family: ui-monospace, monospace; pointer-events: none; }
+.yh-file-status.yh-complete { color: #9dffc4; border-color: rgba(53, 255, 158, 0.7);
+  background: rgba(10, 60, 35, 0.55); }
 
 .yh-prompt { position: absolute; left: 50%; bottom: 8.5rem; transform: translateX(-50%); z-index: 20;
   padding: 0.45rem 1rem; border-radius: 8px; background: rgba(8,10,16,0.82);
@@ -997,7 +891,7 @@ function injectStyles() {
   background: rgba(140, 28, 28, 0.4); border: 1px solid #ff3b3b; font-size: 0.95rem; pointer-events: none; }
 
 .yh-pause { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center;
-  background: rgba(4,5,10,0.7); color: #dbe2f0; font-size: 1.15rem; letter-spacing: 0.05em; cursor: pointer; }
+  background: rgba(4,5,10,0.7); color: #dbe2f0; font-size: 1.15rem; cursor: pointer; }
 
 .yh-win { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 1.4rem; text-align: center; padding: 2rem;
@@ -1008,7 +902,6 @@ function injectStyles() {
   background: rgba(255,255,255,0.08); color: inherit; font: inherit; font-size: 1rem; cursor: pointer; }
 .yh-win button:hover { background: rgba(255,255,255,0.16); }
 
-/* ---------- Mobil kontroller ---------- */
 .yh-touch { position: absolute; inset: 0; z-index: 15; touch-action: none; }
 .yh-touch::after { content: "Bakmak için sağ tarafı sürükle"; position: absolute; right: 1rem; top: 1rem;
   color: rgba(255,255,255,0.45); font-size: 0.72rem; pointer-events: none; }
@@ -1020,7 +913,7 @@ function injectStyles() {
   transform: translate(-50%, -50%); transition: transform 0.05s linear; }
 .yh-interact { position: absolute; right: 1.75rem; bottom: 2rem; width: 96px; height: 96px; border-radius: 50%;
   border: 2px solid rgba(255, 197, 56, 0.75); background: rgba(90, 66, 12, 0.6); color: #ffe08a;
-  font: inherit; font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; touch-action: none; }
+  font: inherit; font-size: 0.85rem; font-weight: 600; touch-action: none; }
 body.yh-playing { overflow: hidden; }
 `;
   document.head.appendChild(style);
@@ -1049,17 +942,16 @@ function buildUi(mount: HTMLElement): UiRefs {
         </button>
       </div>
       <p class="yh-menu-note">
-        Seçim yaptığında oyun tam ekran açılır. 15 aşama var; anahtarı bul, kapıyı aç.
+        Seçim yaptığında oyun tam ekran açılır. 50 aşama; odalarda dosya ara, kapıyı aç.
       </p>
     </div>
 
     <div class="yh-hud yh-hidden">
       <p class="yh-hud-title">YETİMHANE</p>
-      <span class="yh-level">AŞAMA 1 / 15</span>
-      <span class="yh-key-status"></span>
+      <span class="yh-level">AŞAMA 1 / 50</span>
+      <span class="yh-file-status"></span>
     </div>
 
-    <div class="yh-debug" hidden></div>
     <div class="yh-prompt" hidden></div>
     <p class="yh-hint" hidden></p>
 
@@ -1086,15 +978,6 @@ function buildUi(mount: HTMLElement): UiRefs {
     return element;
   };
 
-  const debug = need<HTMLDivElement>(".yh-debug");
-  try {
-    if (new URLSearchParams(window.location.search).get("debug") === "1") {
-      debug.hidden = false;
-    }
-  } catch {
-    /* URL okunamadı */
-  }
-
   return {
     host,
     canvasHost: need(".yh-canvas"),
@@ -1104,7 +987,7 @@ function buildUi(mount: HTMLElement): UiRefs {
     startMobile: need('[data-mode="mobile"]'),
     hud: need(".yh-hud"),
     levelLabel: need(".yh-level"),
-    keyStatus: need(".yh-key-status"),
+    fileStatus: need(".yh-file-status"),
     prompt: need(".yh-prompt"),
     hint: need(".yh-hint"),
     pause: need(".yh-pause"),
@@ -1117,6 +1000,5 @@ function buildUi(mount: HTMLElement): UiRefs {
     stickKnob: need(".yh-stick-knob"),
     lookPad: need(".yh-look"),
     interactBtn: need(".yh-interact"),
-    debug,
   };
 }

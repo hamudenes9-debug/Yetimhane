@@ -1,120 +1,149 @@
 /**
- * 15 aşamanın tanımı.
+ * 50 aşamanın tanımı.
  *
- * Her aşama koridorun uzunluğunu, genişliğini, ranza dizilimini, anahtarın
- * saklandığı yeri ve atmosferi değiştirir. Her şey deterministik: aynı aşama
- * numarası her zaman aynı koridoru üretir.
+ * Her aşama: bir koridor + koridora açılan odalar (yatakhane, sınıf,
+ * öğretmenler odası). Odalarda aranacak dosyalar var. Hepsi deterministik:
+ * aynı aşama numarası her zaman aynı binayı üretir.
  */
 
-export const TOTAL_LEVELS = 15;
+export const TOTAL_LEVELS = 50;
 
-export interface BedSlot {
-  x: number;
+export type RoomType = "dorm" | "class" | "staff";
+
+export const ROOM_LABELS: Record<RoomType, string> = {
+  dorm: "Yatakhane",
+  class: "Sınıf",
+  staff: "Öğretmenler Odası",
+};
+
+export interface RoomConfig {
+  id: number;
+  type: RoomType;
+  /** -1: sol duvar, +1: sağ duvar */
+  side: -1 | 1;
+  /** Kapı merkezinin z konumu. */
   z: number;
-  /** Yatağın uzun ekseninin koridora göre dönüşü (radyan). */
-  rotation: number;
+  /** Koridordan dışa doğru derinlik (x ekseni). */
+  width: number;
+  /** Odanın z eksenindeki genişliği. */
+  depth: number;
+  /** Kapı boşluğunun genişliği. */
+  doorWidth: number;
+  /** Bu odada aranacak dosya sayısı. */
+  files: number;
 }
 
 export interface LevelConfig {
   index: number;
-  /** Koridorun toplam uzunluğu (m). */
   length: number;
   halfWidth: number;
   height: number;
-  /** Anahtarın dünya konumu. */
-  key: { x: number; y: number; z: number };
-  /** Çıkış kapısının z konumu. */
+  maxZ: number;
+  minZ: number;
   exitZ: number;
-  beds: BedSlot[];
-  /** Yan kapıların z konumları. */
-  sideDoors: number[];
-  lampPositions: number[];
-  /** Titreyen lamba indeksleri. */
-  flickerIndexes: number[];
+  rooms: RoomConfig[];
+  totalFiles: number;
   lampColor: number;
   fogDensity: number;
-  /** Aşama için kısa atmosfer cümlesi (HUD'da gösterilir). */
+  /** Oyuncunun başlangıç konumu. */
+  spawn: { x: number; z: number };
   subtitle: string;
 }
 
 const SUBTITLES = [
-  "Koridor boş. Şimdilik.",
-  "Kapılardan biri aralık kalmış.",
-  "Ranzalar yeni toplanmış gibi.",
+  "Koridor boş. Kapılar kapalı.",
+  "Bir sınıfın ışığı açık kalmış.",
+  "Dosyalar burada bir yerde.",
+  "Öğretmenler odasının kapısı aralık.",
+  "Ayak seslerine dikkat.",
+  "Yatakhanede biri varmış gibi.",
+  "Sınıfların hepsi karanlık.",
+  "Dolaplar kilitli değil.",
+  "Koridor uzadıkça uzuyor.",
+  "Burası okuldan çok hapishane gibi.",
+  "Dosyaları bul, sonra çık.",
+  "Ranzalar dağınık.",
+  "Tahtada silinmemiş bir yazı var.",
   "Işıklar burada daha çok titriyor.",
-  "Uzakta bir kapı sesi var.",
-  "Zemin soğuk. Ayak seslerine dikkat.",
-  "Neredeyse yarısı. Pes etme.",
-  "Duvarlarda çizikler var.",
-  "Bu katta kimse yok gibi.",
-  "Karanlık artıyor.",
-  "Sadece birkaç adım kaldı.",
-  "Anahtar giderek yaklaşıyor.",
-  "Koridorun sonu görünüyor.",
-  "Son kapı. Son şans.",
-  "Dışarısı çok yakın.",
+  "Bir kapı daha. Her zaman bir kapı daha.",
 ];
 
-/** 0-tabanlı i indeksinden aşama üretir (i = 0 → Aşama 1). */
+const MAX_Z = 6;
+
+/** Aşamaya göre oda tipi döngüsü. */
+const TYPE_CYCLE: RoomType[] = ["class", "dorm", "staff", "class", "dorm"];
+
 export function makeLevel(index: number): LevelConfig {
   const i = Math.min(Math.max(index, 1), TOTAL_LEVELS) - 1;
 
-  const length = Math.round((14 + i * 0.85) * 10) / 10;
-  const halfWidth = 2.4 + (i % 3) * 0.2;
-  const height = 3.1 + (i % 2) * 0.2;
-  const maxZ = 6;
-  const minZ = maxZ - length;
+  const length = Math.round((13 + (i % 10) * 1.15 + Math.floor(i / 10) * 1.6) * 10) / 10;
+  const halfWidth = Math.round((2.1 + (i % 4) * 0.12) * 100) / 100;
+  const height = Math.round((3.0 + (i % 3) * 0.12) * 100) / 100;
+  const minZ = MAX_Z - length;
 
-  // Ranzalar: her 3,2 m'de bir, iki duvar boyunca.
-  const bedCount = 3 + (i % 4);
-  const beds: BedSlot[] = [];
-  for (let b = 0; b < bedCount; b++) {
-    const z = maxZ - 3.2 - b * 3.2;
-    if (z < minZ + 1.6) break;
-    beds.push({ x: -(halfWidth - 0.95), z, rotation: Math.PI / 2 });
-    beds.push({ x: halfWidth - 0.95, z, rotation: -Math.PI / 2 });
+  // Oda sayısı aşamayla birlikte artar: 2 → 6
+  const roomCount = Math.min(6, 2 + Math.floor(i / 9));
+
+  const rooms: RoomConfig[] = [];
+  const slot = length / (roomCount + 1);
+
+  for (let r = 0; r < roomCount; r++) {
+    const side: -1 | 1 = r % 2 === 0 ? -1 : 1;
+    const z = MAX_Z - slot * (r + 1);
+    const type = TYPE_CYCLE[(i + r) % TYPE_CYCLE.length] ?? "class";
+
+    const depth = Math.max(3.6, Math.min(5.2, slot - 1.2));
+    const width = type === "class" ? 6.4 : type === "staff" ? 5.4 : 5.0;
+
+    rooms.push({
+      id: r,
+      type,
+      side,
+      z: Math.round(z * 10) / 10,
+      width,
+      depth: Math.round(depth * 10) / 10,
+      doorWidth: 1.3,
+      files: 0,
+    });
   }
 
-  // Yan kapılar: ranzaların arasına denk gelmeyen yerler.
-  const sideDoors: number[] = [];
-  for (let d = 0; d < 4 + (i % 3); d++) {
-    const z = maxZ - 1.6 - d * (length / (5 + (i % 3)));
-    if (z > minZ + 1) sideDoors.push(Math.round(z * 10) / 10);
+  // Toplam dosya: 1 → 4, aşama ilerledikçe artar. Oda sayısını aşamaz,
+  // böylece her dosya ayrı bir odada olur.
+  const totalFiles = Math.min(4, rooms.length, 1 + Math.floor(i / 13));
+
+  for (let f = 0; f < totalFiles; f++) {
+    const room = rooms[(i + f) % rooms.length];
+    if (room) room.files += 1;
   }
 
-  // Anahtar: ranzalardan birinin koridor tarafında, göz hizasının altında
-  // havada durur — ne duvarın içinde ne yatağın altında kalır.
-  const keyBed = beds.length > 0 ? beds[(i * 3) % beds.length] : undefined;
-  const keySide = keyBed ? Math.sign(keyBed.x) : -1;
-  const keyZ = keyBed ? keyBed.z + 0.4 : maxZ - 4;
-  // Dikkat: yatağın koridor tarafı, x'in işaretinin tersi yönüdür.
-  const rawX = keyBed ? keyBed.x - keySide * 0.55 : 0.4;
-  const key = {
-    x: Math.round(Math.max(-(halfWidth - 0.7), Math.min(halfWidth - 0.7, rawX)) * 100) / 100,
-    y: 0.62,
-    z: Math.round(keyZ * 10) / 10,
-  };
-
-  const lampCount = Math.max(3, Math.round(length / 5));
-  const lampPositions: number[] = [];
-  for (let l = 0; l < lampCount; l++) {
-    lampPositions.push(Math.round((maxZ - 2 - l * (length / lampCount)) * 10) / 10);
-  }
+  // Bazen odada, bazen koridorda başla.
+  const spawnInRoom = i % 4 === 2 && rooms.length > 0 ? rooms[0] : null;
+  const spawn = spawnInRoom
+    ? {
+        x: spawnInRoom.side * (halfWidth + spawnInRoom.width * 0.45),
+        z: spawnInRoom.z,
+      }
+    : { x: 0, z: MAX_Z - 1.3 };
 
   return {
     index: i + 1,
     length,
     halfWidth,
     height,
-    key,
+    maxZ: MAX_Z,
+    minZ,
     exitZ: minZ + 0.12,
-    beds,
-    sideDoors,
-    lampPositions,
-    flickerIndexes: i % 2 === 0 ? [Math.floor(lampCount / 2)] : [0, lampCount - 1],
-    // İlk aşamalar sıcak, sonrakiler soğuk ve daha karanlık.
-    lampColor: i < 5 ? 0xffc98a : i < 10 ? 0xffd9b0 : 0xa8c4ff,
-    fogDensity: Math.round((0.042 + i * 0.0025) * 1000) / 1000,
-    subtitle: SUBTITLES[i] ?? "",
+    rooms,
+    totalFiles,
+    // İlk aşamalar sıcak, sonrakiler soğuk ve karanlık.
+    lampColor: i < 20 ? 0xffc98a : i < 35 ? 0xffdcc0 : 0xa8c4ff,
+    fogDensity: Math.round((0.032 + i * 0.0004) * 10000) / 10000,
+    spawn,
+    subtitle: SUBTITLES[i % SUBTITLES.length] ?? "",
   };
+}
+
+/** Aşamadaki toplam dosya sayısı (arayüzde "DOSYA 0/3" için). */
+export function levelFileCount(level: LevelConfig): number {
+  return level.rooms.reduce((sum, room) => sum + room.files, 0);
 }

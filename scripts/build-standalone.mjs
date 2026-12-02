@@ -1,8 +1,8 @@
 /**
  * Tek dosyalık oyunu üretir: `yetimhane.html`
  *
- * `standalone/entry.ts` giriş noktasını (oyun motoru + Three.js + hastane yatağı
- * modeli) tek bir IIFE paketine derler ve şablonun içine gömer. Sonuç dosya
+ * `standalone/entry.ts` giriş noktasını (oyun motoru + Three.js) tek bir IIFE
+ * paketine derler ve şablonun içine gömer. Sonuç dosya
  * hiçbir dış istek yapmaz; `file://` ile (çift tıklayarak) çalışır.
  *
  * Kullanım: npm run build:standalone
@@ -25,8 +25,6 @@ const result = await build({
   minify: true,
   legalComments: "none",
   target: ["es2020"],
-  // Model dosyası base64 data URL olarak paketin içine gömülür.
-  loader: { ".usdz": "dataurl" },
   write: false,
 });
 
