@@ -16,7 +16,7 @@ function room(partial: Partial<RoomConfig>): RoomConfig {
     width: 6,
     depth: 4.6,
     doorWidth: 1.3,
-    files: 1,
+    targets: [{ kind: "file", count: 1 }],
     ...partial,
   };
 }
@@ -60,7 +60,7 @@ describe("oda mobilyaları", () => {
   });
 
   it("sınıfta sıralar ve tahta var", () => {
-    const classroom = room({ type: "class", side: -1, files: 2 });
+    const classroom = room({ type: "class", side: -1, targets: [{ kind: "file", count: 2 }] });
     const { group, anchors } = buildFurniture(classroom, HALF_WIDTH, HEIGHT);
     const boxes = worldBoxes(group);
 
@@ -81,7 +81,7 @@ describe("oda mobilyaları", () => {
   });
 
   it("öğretmenler odasında masa ve dolap var", () => {
-    const staff = room({ type: "staff", files: 3 });
+    const staff = room({ type: "staff", targets: [{ kind: "file", count: 3 }] });
     const { group, anchors } = buildFurniture(staff, HALF_WIDTH, HEIGHT);
     const boxes = worldBoxes(group);
 

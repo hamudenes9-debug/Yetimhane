@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TOTAL_LEVELS, levelFileCount, makeLevel } from "./levels";
+import { TOTAL_LEVELS, levelTargetCount, makeLevel } from "./levels";
 
 const ALL = Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1);
 
@@ -27,20 +27,27 @@ describe("aşama tanımları", () => {
 
       const zs = bySide.get(room.side) ?? [];
       for (const other of zs) {
-        // Aynı duvardaki odalar üst üste binmemeli.
         expect(Math.abs(other - room.z)).toBeGreaterThan(room.depth * 0.9);
       }
       zs.push(room.z);
       bySide.set(room.side, zs);
     }
 
-    // Dosyalar: en az 1, en fazla 4 ve odalara dağıtılmış.
-    const files = levelFileCount(level);
-    expect(files).toBeGreaterThanOrEqual(1);
-    expect(files).toBeLessThanOrEqual(4);
-    expect(level.totalFiles).toBe(files);
-    const roomsWithFiles = level.rooms.filter((room) => room.files > 0).length;
-    expect(roomsWithFiles).toBe(files);
+    // Hedefler: en az 1, oda sayısından fazla değil.
+    const targets = levelTargetCount(level);
+    expect(targets).toBeGreaterThanOrEqual(1);
+    expect(targets).toBeLessThanOrEqual(level.rooms.length);
+
+    const counted = level.rooms.reduce(
+      (sum, room) => sum + room.targets.reduce((inner, target) => inner + target.count, 0),
+      0,
+    );
+    expect(counted).toBe(targets);
+
+    // Her odada en fazla bir çeşit hedef olur.
+    for (const room of level.rooms) {
+      expect(new Set(room.targets.map((target) => target.kind)).size).toBeLessThanOrEqual(1);
+    }
 
     // Başlangıç noktası koridorun ya da bir odanın içinde olmalı.
     const inRoom = level.rooms.some(
@@ -56,10 +63,10 @@ describe("aşama tanımları", () => {
     const signatures = new Set(
       ALL.map((index) => {
         const level = makeLevel(index);
-        return `${level.length}|${level.rooms.length}|${level.halfWidth}`;
+        return `${level.length}|${level.rooms.length}|${level.halfWidth}|${level.mission.kind}`;
       }),
     );
-    expect(signatures.size).toBeGreaterThan(20);
+    expect(signatures.size).toBeGreaterThan(30);
   });
 
   it("oda tipleri karışık gelir", () => {

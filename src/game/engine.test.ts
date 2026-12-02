@@ -58,13 +58,52 @@ describe("createGame", () => {
     game.dispose();
   });
 
-  it("dosya sayacını gösterir", () => {
+  it("görev sayacını gösterir", () => {
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-file-status")?.textContent).toMatch(/DOSYA 0 \/ \d/);
+    // 1. aşamanın görevi dosya toplamak.
+    expect(mount.querySelector(".yh-objective")?.textContent).toMatch(/DOSYA 0 \/ \d/);
 
     game.dispose();
+  });
+
+  it("dayanıklılık barı vardır ve doluyken başlar", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    const stamina = mount.querySelector<HTMLDivElement>(".yh-stamina");
+    const fill = mount.querySelector<HTMLDivElement>(".yh-stamina-fill");
+    expect(stamina).not.toBeNull();
+    expect(stamina?.classList.contains("yh-hidden")).toBe(true);
+    expect(fill?.style.width).toBe("100%");
+
+    game.dispose();
+  });
+
+  it("oyun başlayınca bar görünür, mobilde joystick'in üstüne taşınır", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+    mount.querySelector<HTMLButtonElement>('[data-mode="mobile"]')?.click();
+
+    const stamina = mount.querySelector(".yh-stamina");
+    expect(stamina?.classList.contains("yh-hidden")).toBe(false);
+    expect(stamina?.classList.contains("yh-stamina-mobile")).toBe(true);
+
+    game.dispose();
+  });
+
+  it("her aşamada görev etiketi değişir", () => {
+    const labels = new Set<string>();
+    for (const level of [1, 2, 3, 4]) {
+      window.localStorage.setItem("yetimhane:level", String(level));
+      const mount = mountPoint();
+      const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+      labels.add(mount.querySelector(".yh-objective")?.textContent ?? "");
+      game.dispose();
+    }
+    window.localStorage.clear();
+    expect(labels.size).toBeGreaterThanOrEqual(3);
   });
 
   it("dispose her şeyi temizler", () => {

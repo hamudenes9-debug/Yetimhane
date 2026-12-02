@@ -25,7 +25,7 @@ Aşağıdaki kareler, motorun kurduğu **gerçek sahneden** yazılım rasterleyi
 | **Sınıf**                      | **Öğretmenler odası**                    |
 | ![](docs/onizleme/sinif.png)   | ![](docs/onizleme/ogretmenler-odasi.png) |
 
-## Durum: v0.4.0 — 50 aşama, odalar ve dosyalar
+## Durum: v0.5.0 — görevler değişiyor, koşma sınırlı
 
 Oyun **50 aşamadan** oluşuyor ve artık sadece bir koridor değil. Her aşamada:
 
@@ -173,8 +173,12 @@ npm run build:standalone
 │   │   └── globals.css           # HUD, başlangıç ekranı, ipucu stilleri
 │   ├── game/
 │   │   ├── engine.ts             # OYUN MOTORU: sahne, odalar, dosyalar, menü, kontroller
-│   │   ├── levels.ts             # 50 aşamanın üreteci (oda sayısı, tipi, dosya sayısı)
-│   │   ├── furniture.ts          # kodla çizilen mobilya: ranza, sıra, dolap
+│   │   ├── levels.ts             # 50 aşamanın üreteci (oda sayısı, tipi, hedefler)
+│   │   ├── missions.ts           # görev tipleri: dosya / anahtar / şalter / karışık
+│   │   ├── stamina.ts            # dayanıklılık: tükenme ve 2,5 sn'de dolma
+│   │   ├── furniture.ts          # kodla çizilen mobilya: ranza, sıra, dolap, dekor
+│   │   ├── textures.ts           # prosedürel karo/sıva/halı dokuları
+│   │   ├── targets.ts            # hedeflerin (şalter vb.) konumu
 │   │   └── nav.ts                # yürünebilirlik + BFS ile ulaşılabilirlik
 │   ├── components/
 │   │   └── game/GameCanvas.tsx   # motoru React'e bağlayan ince sarmalayıcı
@@ -242,6 +246,9 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 
 - [x] Anahtar toplama ve kapının açılması
 - [x] 50 aşama ve ilerleme kaydı
+- [x] Dört farklı görev tipi (dosya / anahtar / şalter / karışık)
+- [x] Koşma ve limitli dayanıklılık barı
+- [x] Prosedürel zemin/duvar dokuları ve oda dekoru
 - [x] Odalar (yatakhane / sınıf / öğretmenler odası) ve dosya arama
 - [x] Kendi çizdiğimiz yatak — harici 3B model bağımlılığı kaldırıldı
 - [x] Ana menü ve PC/Mobil seçimi

@@ -5,13 +5,17 @@
  * dosyalık HTML sürümü aynı motoru kullanır.
  *
  * 50 aşama: koridor + odalar (yatakhane / sınıf / öğretmenler odası).
- * Odalarda dosya aranır, hepsi toplanınca çıkış kapısı açılır.
+ * Görev aşamaya göre değişir: dosya topla, anahtar bul, şalterleri indir.
+ * Koşmak sınırlı: dayanıklılık barı boşalınca durmak zorundasın.
  */
 import * as THREE from "three";
 
 import { buildFurniture } from "./furniture";
-import { ROOM_LABELS, TOTAL_LEVELS, levelFileCount, makeLevel } from "./levels";
+import { ROOM_LABELS, TOTAL_LEVELS, type TargetKind, makeLevel } from "./levels";
 import { isWalkable } from "./nav";
+import { createStamina, stepStamina, type Stamina } from "./stamina";
+import { switchPosition } from "./targets";
+import { carpetTexture, plasterTexture, tileTexture } from "./textures";
 
 export type ControlMode = "desktop" | "mobile";
 
@@ -28,7 +32,7 @@ export interface GameHandle {
 
 const EYE_HEIGHT = 1.65;
 const WALK_SPEED = 2.4;
-const RUN_SPEED = 4.3;
+const RUN_SPEED = 4.6;
 const INTERACT_DISTANCE = 2.4;
 const PROGRESS_KEY = "yetimhane:level";
 const STYLE_ID = "yetimhane-styles";
@@ -42,7 +46,9 @@ interface UiRefs {
   startMobile: HTMLButtonElement;
   hud: HTMLDivElement;
   levelLabel: HTMLSpanElement;
-  fileStatus: HTMLSpanElement;
+  objectiveStatus: HTMLSpanElement;
+  stamina: HTMLDivElement;
+  staminaFill: HTMLDivElement;
   prompt: HTMLDivElement;
   hint: HTMLDivElement;
   pause: HTMLDivElement;
@@ -57,10 +63,13 @@ interface UiRefs {
   interactBtn: HTMLButtonElement;
 }
 
-interface GameFile {
-  object: THREE.Group;
+interface GameTarget {
+  kind: TargetKind;
+  object: THREE.Object3D;
   position: THREE.Vector3;
   collected: boolean;
+  /** Şalter hedefi: hangi odanın ışığını söndürecek. */
+  lamp?: { light: THREE.PointLight; material: THREE.MeshBasicMaterial };
 }
 
 export function createGame({ mount, rendererFactory }: GameOptions): GameHandle {
@@ -93,6 +102,8 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
 
   const gl = renderer;
   gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  gl.toneMapping = THREE.ACESFilmicToneMapping;
+  gl.toneMappingExposure = 1.15;
   ui.canvasHost.appendChild(gl.domElement);
 
   const resize = () => {
@@ -114,19 +125,19 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     mode: null as ControlMode | null,
     running: false,
     won: false,
-    filesTotal: 0,
-    filesTaken: 0,
+    taken: 0,
+    total: 0,
     doorOpen: false,
     yaw: 0,
     pitch: 0,
     walkTime: 0,
     exitZ: 0,
-    firstFileAt: null as number | null,
-    ambientHint: null as string | null,
   };
 
+  const stamina: Stamina = createStamina();
+
   let levelGroup: THREE.Group | null = null;
-  let files: GameFile[] = [];
+  let targets: GameTarget[] = [];
   let exitDoor: THREE.Mesh | null = null;
   let exitPivot: THREE.Group | null = null;
   let flickerLights: { light: THREE.PointLight; base: number; phase: number }[] = [];
@@ -140,6 +151,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   let frame = 0;
   let lastPrompt: string | null = null;
   let lastHint: string | null = null;
+  let lastStaminaPercent = -1;
 
   // --- İlerleme -------------------------------------------------------
   const readProgress = (): number => {
@@ -178,8 +190,16 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
 
   const updateHud = () => {
     ui.levelLabel.textContent = `AŞAMA ${state.level} / ${TOTAL_LEVELS}`;
-    ui.fileStatus.textContent = `📄 DOSYA ${state.filesTaken} / ${state.filesTotal}`;
-    ui.fileStatus.classList.toggle("yh-complete", state.filesTaken >= state.filesTotal);
+    ui.objectiveStatus.textContent = `${state.config.mission.label} ${state.taken} / ${state.total}`;
+    ui.objectiveStatus.classList.toggle("yh-complete", state.taken >= state.total);
+  };
+
+  const updateStamina = (value: number) => {
+    const percent = Math.round(value * 100);
+    if (percent === lastStaminaPercent) return;
+    lastStaminaPercent = percent;
+    ui.staminaFill.style.width = `${percent}%`;
+    ui.stamina.classList.toggle("yh-stamina-low", value <= 0.25);
   };
 
   // --- Seviye ---------------------------------------------------------
@@ -203,10 +223,20 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       scene.remove(levelGroup);
     }
     levelGroup = null;
-    files = [];
+    targets = [];
     exitDoor = null;
     exitPivot = null;
     flickerLights = [];
+  };
+
+  /** Duvar malzemesi: sıva dokusu varsa onu kullan. */
+  const wallMaterial = (color: number, seed: number, repeatX: number, repeatY: number) => {
+    const map = plasterTexture(color, seed, repeatX, repeatY);
+    return new THREE.MeshStandardMaterial({
+      color: map ? 0xffffff : color,
+      map,
+      roughness: 0.92,
+    });
   };
 
   const buildLevel = (index: number) => {
@@ -215,15 +245,13 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     const config = makeLevel(index);
     state.level = index;
     state.config = config;
-    state.filesTotal = levelFileCount(config);
-    state.filesTaken = 0;
+    state.total = config.totalTargets;
+    state.taken = 0;
     state.doorOpen = false;
     state.won = false;
     state.yaw = 0;
     state.pitch = 0;
     state.walkTime = 0;
-    state.firstFileAt = null;
-    state.ambientHint = null;
     state.exitZ = config.exitZ;
 
     camera.position.set(config.spawn.x, EYE_HEIGHT, config.spawn.z);
@@ -239,18 +267,51 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     const centerZ = (maxZ + minZ) / 2;
     const width = halfWidth * 2;
 
-    const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x3c4150, roughness: 0.92 });
-    const roomWallMaterial = new THREE.MeshStandardMaterial({ color: 0x44495a, roughness: 0.9 });
-    const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x3a4152, roughness: 0.96 });
-    const roomFloorMaterial = new THREE.MeshStandardMaterial({ color: 0x424a5e, roughness: 0.95 });
+    const corridorWallMaterial = wallMaterial(0x3c4150, 3, Math.max(2, length / 3), 1);
+    const roomWallMaterial = wallMaterial(0x44495a, 5, 2, 1);
     const ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0x1d212b, roughness: 1 });
-    const metalMaterial = new THREE.MeshStandardMaterial({ color: 0x191d24, roughness: 0.7 });
+    const trimMaterial = new THREE.MeshStandardMaterial({ color: 0x2c2318, roughness: 0.8 });
+    const metalMaterial = new THREE.MeshStandardMaterial({
+      color: 0x7d8798,
+      metalness: 0.55,
+      roughness: 0.45,
+    });
+    const doorLeafMaterial = new THREE.MeshStandardMaterial({ color: 0x53392a, roughness: 0.75 });
 
-    // --- Koridor ------------------------------------------------------
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length), floorMaterial);
+    // --- Koridor zemini: karo -----------------------------------------
+    const corridorFloorMap = tileTexture(
+      0x4a5163,
+      0x2d3340,
+      2,
+      3 + index,
+      Math.max(2, width / 1.4),
+      Math.max(2, length / 1.4),
+    );
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, length),
+      new THREE.MeshStandardMaterial({
+        color: corridorFloorMap ? 0xffffff : 0x3a4152,
+        map: corridorFloorMap,
+        roughness: 0.9,
+      }),
+    );
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, centerZ);
     group.add(floor);
+
+    // Koridor halısı (yürüme yolu)
+    const runnerMap = carpetTexture(0x4a2228, 9 + index, 1, Math.max(4, length / 2));
+    const runner = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, length - 1.4),
+      new THREE.MeshStandardMaterial({
+        color: runnerMap ? 0xffffff : 0x4a2228,
+        map: runnerMap,
+        roughness: 1,
+      }),
+    );
+    runner.rotation.x = -Math.PI / 2;
+    runner.position.set(0, 0.012, centerZ);
+    group.add(runner);
 
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(width, length), ceilingMaterial);
     ceiling.rotation.x = Math.PI / 2;
@@ -270,13 +331,10 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
         const bottom = room.z - room.doorWidth / 2;
 
         if (cursor > top) {
-          const segmentLength = cursor - top;
-          const wall = new THREE.Mesh(
-            new THREE.BoxGeometry(0.2, height, segmentLength),
-            wallMaterial,
-          );
-          wall.position.set(side * halfWidth, height / 2, (cursor + top) / 2);
-          group.add(wall);
+          addCorridorWallSegment(group, side, halfWidth, height, top, cursor, {
+            wall: corridorWallMaterial,
+            trim: trimMaterial,
+          });
         }
 
         // Kapı üstü lento
@@ -284,7 +342,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
         if (headerHeight > 0.05) {
           const header = new THREE.Mesh(
             new THREE.BoxGeometry(0.2, headerHeight, room.doorWidth),
-            wallMaterial,
+            corridorWallMaterial,
           );
           header.position.set(side * halfWidth, 2.15 + headerHeight / 2, room.z);
           group.add(header);
@@ -292,30 +350,55 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
 
         // Kapı kasası
         for (const dz of [-room.doorWidth / 2, room.doorWidth / 2]) {
-          const frame = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.15, 0.08), metalMaterial);
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.15, 0.08), trimMaterial);
           frame.position.set(side * halfWidth, 1.075, room.z + dz);
           group.add(frame);
         }
+
+        // Açık kapı kanadı (odaya doğru)
+        const hinge = new THREE.Group();
+        hinge.position.set(side * halfWidth, 0, room.z + room.doorWidth / 2 - 0.04);
+        hinge.rotation.y = side * -0.42;
+        group.add(hinge);
+
+        const leaf = new THREE.Mesh(
+          new THREE.BoxGeometry(0.05, 2.05, room.doorWidth - 0.08),
+          doorLeafMaterial,
+        );
+        leaf.position.set(0, 1.03, -(room.doorWidth - 0.08) / 2);
+        hinge.add(leaf);
+
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), metalMaterial);
+        knob.position.set(-0.05 * side, 1.0, -(room.doorWidth - 0.3));
+        hinge.add(knob);
 
         cursor = bottom;
       }
 
       if (cursor > minZ) {
-        const segmentLength = cursor - minZ;
-        const wall = new THREE.Mesh(
-          new THREE.BoxGeometry(0.2, height, segmentLength),
-          wallMaterial,
-        );
-        wall.position.set(side * halfWidth, height / 2, (cursor + minZ) / 2);
-        group.add(wall);
+        addCorridorWallSegment(group, side, halfWidth, height, minZ, cursor, {
+          wall: corridorWallMaterial,
+          trim: trimMaterial,
+        });
       }
     }
 
     // Koridor uçları
     for (const z of [maxZ, minZ]) {
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.2), wallMaterial);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.2), corridorWallMaterial);
       cap.position.set(0, height / 2, z);
       group.add(cap);
+    }
+
+    // Tavan boruları
+    for (const offset of [-0.55, 0.55]) {
+      const pipe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.055, length - 0.4, 10),
+        metalMaterial,
+      );
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(offset, height - 0.12, centerZ);
+      group.add(pipe);
     }
 
     // Koridor lambaları
@@ -331,6 +414,11 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       lamp.position.set(0, height - 0.06, z);
       group.add(lamp);
 
+      // Lamba kasası
+      const shade = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.85), metalMaterial);
+      shade.position.set(0, height - 0.02, z);
+      group.add(shade);
+
       const light = new THREE.PointLight(config.lampColor, 22, 15, 2);
       light.position.set(0, height - 0.35, z);
       group.add(light);
@@ -344,9 +432,18 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     for (const room of config.rooms) {
       const roomCenterX = room.side * (halfWidth + room.width / 2);
 
+      const roomFloorKind = room.type === "class" ? "tile" : "carpet";
+      const roomFloorMap =
+        roomFloorKind === "tile"
+          ? tileTexture(0x4b5364, 0x2f3542, 2, 31 + index + room.id, 3, 3)
+          : carpetTexture(room.type === "dorm" ? 0x3a2024 : 0x2a3229, 41 + room.id, 2, 2);
       const roomFloor = new THREE.Mesh(
         new THREE.PlaneGeometry(room.width, room.depth),
-        roomFloorMaterial,
+        new THREE.MeshStandardMaterial({
+          color: roomFloorMap ? 0xffffff : 0x424a5e,
+          map: roomFloorMap,
+          roughness: 0.95,
+        }),
       );
       roomFloor.rotation.x = -Math.PI / 2;
       roomFloor.position.set(roomCenterX, 0.002, room.z);
@@ -376,14 +473,31 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
         group.add(sideWall);
       }
 
-      // Mobilya + dosya yerleri
-      const { group: furniture, anchors } = buildFurniture(room, halfWidth, height);
+      // Mobilya + hedef yerleri
+      const {
+        group: furniture,
+        anchors,
+        light,
+        lampMaterial,
+      } = buildFurniture(room, halfWidth, height);
       group.add(furniture);
 
-      for (let f = 0; f < room.files; f++) {
-        const anchor = anchors[f] ?? anchors[0];
-        if (!anchor) continue;
-        files.push(createFile(anchor, group));
+      for (const spec of room.targets) {
+        for (let n = 0; n < spec.count; n++) {
+          if (spec.kind === "switch") {
+            const spot = switchPosition(config, room);
+            targets.push(createSwitch(spot, { light, material: lampMaterial }, group));
+            continue;
+          }
+
+          const anchor = anchors[(anchors.length - 1 - n + anchors.length) % anchors.length];
+          if (!anchor) continue;
+          if (spec.kind === "key") {
+            targets.push(createKey(anchor, group));
+          } else {
+            targets.push(createFile(anchor, group));
+          }
+        }
       }
     }
 
@@ -406,6 +520,10 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     pivot.add(doorMesh);
     exitDoor = doorMesh;
 
+    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), metalMaterial);
+    handle.position.set(1.05, 1.05, 0.08);
+    pivot.add(handle);
+
     const exitLight = new THREE.PointLight(0xff3b3b, 8, 8, 2);
     exitLight.position.set(0, 1.9, config.exitZ + 0.8);
     group.add(exitLight);
@@ -418,14 +536,14 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     group.add(sign);
 
     updateHud();
+    updateStamina(stamina.value);
     setPrompt(null);
     setHint(null);
-    ui.menuNote.textContent = `Seçim yaptığında oyun tam ekran açılır. ${config.subtitle}`;
-    announceRooms();
+    announceMission();
   };
 
-  /** Dosya: masaya bırakılmış, hafifçe parlayan kâğıt. */
-  const createFile = (anchor: THREE.Vector3, container: THREE.Group): GameFile => {
+  /** Hedef: masaya bırakılmış, hafifçe parlayan kâğıt. */
+  const createFile = (anchor: THREE.Vector3, container: THREE.Group): GameTarget => {
     const object = new THREE.Group();
 
     const paper = new THREE.Mesh(
@@ -450,17 +568,84 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     object.position.y += 0.02;
     container.add(object);
 
-    return { object, position: object.position.clone(), collected: false };
+    return { kind: "file", object, position: object.position.clone(), collected: false };
   };
 
-  const announceRooms = () => {
-    const labels = state.config.rooms.map((room) => ROOM_LABELS[room.type]);
-    const unique = [...new Set(labels)];
-    state.ambientHint = `${unique.join(" · ")} — ${state.filesTotal} dosya bul.`;
-    setHint(state.ambientHint);
-    window.setTimeout(() => {
-      if (state.ambientHint) setHint(null);
-    }, 5000);
+  /** Hedef: parlayan demir anahtar. */
+  const createKey = (anchor: THREE.Vector3, container: THREE.Group): GameTarget => {
+    const object = new THREE.Group();
+    const gold = new THREE.MeshStandardMaterial({
+      color: 0xffcf5c,
+      emissive: 0xffa62b,
+      emissiveIntensity: 0.75,
+      metalness: 0.8,
+      roughness: 0.3,
+    });
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 16), gold);
+    object.add(ring);
+
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.26), gold);
+    shaft.position.set(0, 0, 0.17);
+    object.add(shaft);
+
+    for (let t = 0; t < 2; t++) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.035, 0.04), gold);
+      tooth.position.set(0.03, 0, 0.27 - t * 0.07);
+      object.add(tooth);
+    }
+
+    object.position.copy(anchor);
+    object.position.y += 0.09;
+    object.rotation.y = Math.PI * 0.25;
+    container.add(object);
+
+    return { kind: "key", object, position: object.position.clone(), collected: false };
+  };
+
+  /** Hedef: duvardaki elektrik şalteri. */
+  const createSwitch = (
+    spot: { x: number; y: number; z: number },
+    lamp: { light: THREE.PointLight; material: THREE.MeshBasicMaterial },
+    container: THREE.Group,
+  ): GameTarget => {
+    const object = new THREE.Group();
+    object.position.set(spot.x, spot.y, spot.z);
+
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.22, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.7 }),
+    );
+    object.add(plate);
+
+    const toggle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.1, 0.05),
+      new THREE.MeshStandardMaterial({
+        color: 0xffd166,
+        emissive: 0xffab00,
+        emissiveIntensity: 0.9,
+        roughness: 0.5,
+      }),
+    );
+    toggle.position.set(Math.sign(spot.x) * 0.03, 0.03, 0);
+    object.add(toggle);
+
+    container.add(object);
+
+    return {
+      kind: "switch",
+      object,
+      position: object.position.clone(),
+      collected: false,
+      lamp,
+    };
+  };
+
+  const announceMission = () => {
+    const { mission } = state.config;
+    const labels = [...new Set(state.config.rooms.map((room) => ROOM_LABELS[room.type]))];
+    setHint(`Görev: ${mission.title} — ${mission.hint} (${labels.join(", ")})`);
+    window.setTimeout(() => setHint(null), 6500);
   };
 
   // --- Tam ekran -------------------------------------------------------
@@ -490,7 +675,9 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     ui.hud.classList.remove("yh-hidden");
     ui.win.classList.add("yh-hidden");
     ui.touch.classList.toggle("yh-hidden", chosen !== "mobile");
+    ui.stamina.classList.remove("yh-hidden");
     ui.pause.classList.add("yh-hidden");
+    ui.stamina.classList.toggle("yh-stamina-mobile", chosen === "mobile");
     document.body.classList.add("yh-playing");
 
     if (chosen === "desktop") gl.domElement.requestPointerLock?.();
@@ -501,8 +688,11 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     buildLevel(index);
     writeProgress(index);
     state.running = true;
+    stamina.value = 1;
+    stamina.exhausted = false;
     ui.win.classList.add("yh-hidden");
     ui.hud.classList.remove("yh-hidden");
+    ui.stamina.classList.remove("yh-hidden");
     if (state.mode === "desktop") gl.domElement.requestPointerLock?.();
     else ui.touch.classList.remove("yh-hidden");
   };
@@ -529,6 +719,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       ui.win.classList.remove("yh-hidden");
       ui.hud.classList.add("yh-hidden");
       ui.touch.classList.add("yh-hidden");
+      ui.stamina.classList.add("yh-hidden");
       setPrompt(null);
       setHint(null);
     }, 550);
@@ -538,13 +729,13 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   const interact = () => {
     if (!state.running || state.won) return;
 
-    let nearest: GameFile | null = null;
+    let nearest: GameTarget | null = null;
     let nearestDistance = INTERACT_DISTANCE;
-    for (const file of files) {
-      if (file.collected) continue;
-      const distance = camera.position.distanceTo(file.position);
+    for (const target of targets) {
+      if (target.collected) continue;
+      const distance = camera.position.distanceTo(target.position);
       if (distance < nearestDistance) {
-        nearest = file;
+        nearest = target;
         nearestDistance = distance;
       }
     }
@@ -552,25 +743,34 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     if (nearest) {
       nearest.collected = true;
       nearest.object.visible = false;
-      state.filesTaken += 1;
-      if (state.filesTaken === 1) state.firstFileAt = performance.now();
+      state.taken += 1;
+
+      if (nearest.kind === "switch" && nearest.lamp) {
+        nearest.lamp.light.intensity = 0;
+        nearest.lamp.material.color.setHex(0x2a2a2a);
+        setHint(`Şalter indi. ${state.taken}/${state.total} — ışık söndü.`);
+      } else if (nearest.kind === "key") {
+        setHint("Anahtar sende. Koridorun sonundaki kapıya git.");
+      } else if (state.taken >= state.total) {
+        setHint("Hepsi tamam. Koridorun sonundaki kapıya git.");
+      } else {
+        setHint(`${state.config.mission.label}: ${state.taken}/${state.total}`);
+      }
+
       updateHud();
       setPrompt(null);
 
-      if (state.filesTaken >= state.filesTotal) {
-        setHint("Tüm dosyalar sende. Koridorun sonundaki kapıya git.");
-        if (exitDoor) (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5;
-      } else {
-        setHint(`Bir dosya daha. ${state.filesTaken}/${state.filesTotal} tamam.`);
+      if (state.taken >= state.total && exitDoor) {
+        (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5;
       }
       return;
     }
 
     const doorDistance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
     if (doorDistance < INTERACT_DISTANCE && !state.doorOpen) {
-      if (state.filesTaken < state.filesTotal) {
-        const remaining = state.filesTotal - state.filesTaken;
-        setHint(`Kapı kilitli. ${remaining} dosya daha bulman gerek.`);
+      if (state.taken < state.total) {
+        const remaining = state.total - state.taken;
+        setHint(`Kapı kilitli. ${state.config.mission.label}: ${remaining} tane daha.`);
         return;
       }
       completeLevel();
@@ -633,7 +833,8 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       const dx = touch.clientX - stickState.startX;
       const dy = touch.clientY - stickState.startY;
       const max = 48;
-      const dist = Math.min(Math.hypot(dx, dy), max);
+      const raw = Math.hypot(dx, dy);
+      const dist = Math.min(raw, max);
       const angle = Math.atan2(dy, dx);
       ui.stickKnob.style.transform = `translate(calc(-50% + ${Math.cos(angle) * dist}px), calc(-50% + ${Math.sin(angle) * dist}px))`;
       moveInput.set(Math.cos(angle) * (dist / max), Math.sin(angle) * (dist / max));
@@ -739,6 +940,15 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
 
       const moving = Math.abs(inputX) > 0.01 || Math.abs(inputY) > 0.01;
 
+      // Koşma isteği: masaüstünde Shift, mobilde joystick sonuna kadar.
+      const wantsRun =
+        state.mode === "mobile"
+          ? Math.hypot(moveInput.x, moveInput.y) > 0.85
+          : keys.has("ShiftLeft") || keys.has("ShiftRight");
+
+      const running = stepStamina(stamina, delta, wantsRun && moving);
+      updateStamina(stamina.value);
+
       if (moving) {
         forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
         right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
@@ -749,8 +959,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
 
         if (movement.lengthSq() > 0) {
           movement.normalize();
-          const sprinting = keys.has("ShiftLeft") || keys.has("ShiftRight");
-          const speed = sprinting ? RUN_SPEED : WALK_SPEED;
+          const speed = running ? RUN_SPEED : WALK_SPEED;
           const step = speed * delta;
 
           // Eksen eksen ilerle: duvara çarpınca kayarak devam et.
@@ -767,43 +976,38 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       camera.position.y = EYE_HEIGHT + (moving ? Math.sin(state.walkTime * 4.5) * 0.03 : 0);
       camera.rotation.set(state.pitch, state.yaw, 0, "YXZ");
 
-      // Yakındaki dosya / kapı
-      let nearFile = false;
-      for (const file of files) {
-        if (file.collected) continue;
-        if (camera.position.distanceTo(file.position) < INTERACT_DISTANCE) {
-          nearFile = true;
-          break;
+      // Yakındaki hedef / kapı
+      let nearTarget: GameTarget | null = null;
+      let nearestDistance = INTERACT_DISTANCE;
+      for (const target of targets) {
+        if (target.collected) continue;
+        const distance = camera.position.distanceTo(target.position);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearTarget = target;
         }
       }
 
       const doorDistance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
       const nearDoor = doorDistance < INTERACT_DISTANCE;
 
-      if (nearFile) {
-        setPrompt(state.mode === "mobile" ? "Dosyayı al" : "E — Dosyayı al");
-      } else if (nearDoor) {
-        setPrompt(
-          state.mode === "mobile"
-            ? state.filesTaken >= state.filesTotal
-              ? "Kapıyı aç"
-              : "Kapı kilitli"
-            : state.filesTaken >= state.filesTotal
-              ? "E — Kapıyı aç"
-              : "E — Kapı kilitli",
-        );
+      const actionLabel = (() => {
+        if (nearTarget) {
+          if (nearTarget.kind === "switch") return "Şalteri indir";
+          if (nearTarget.kind === "key") return "Anahtarı al";
+          return "Dosyayı al";
+        }
+        if (nearDoor) {
+          if (state.taken >= state.total) return "Kapıyı aç";
+          return "Kapı kilitli";
+        }
+        return null;
+      })();
+
+      if (actionLabel) {
+        setPrompt(state.mode === "mobile" ? actionLabel : `E — ${actionLabel}`);
       } else {
         setPrompt(null);
-      }
-
-      if (nearDoor && state.filesTaken < state.filesTotal) {
-        setHint(`Kapı kilitli. ${state.filesTotal - state.filesTaken} dosya daha.`);
-      } else if (
-        state.firstFileAt !== null &&
-        performance.now() - state.firstFileAt < 4500 &&
-        state.filesTaken < state.filesTotal
-      ) {
-        setHint(`Dosya alındı. ${state.filesTaken}/${state.filesTotal}`);
       }
     }
 
@@ -832,6 +1036,59 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   };
 
   return { dispose };
+}
+
+/** Koridor duvarı + süpürgelik + duvar afişi. */
+function addCorridorWallSegment(
+  group: THREE.Group,
+  side: -1 | 1,
+  halfWidth: number,
+  height: number,
+  zLow: number,
+  zHigh: number,
+  materials: { wall: THREE.Material; trim: THREE.Material },
+) {
+  const segmentLength = zHigh - zLow;
+  if (segmentLength <= 0.05) return;
+
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(0.2, height, segmentLength), materials.wall);
+  wall.position.set(side * halfWidth, height / 2, (zHigh + zLow) / 2);
+  group.add(wall);
+
+  const skirting = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, segmentLength), materials.trim);
+  skirting.position.set(side * (halfWidth - 0.1), 0.08, (zHigh + zLow) / 2);
+  group.add(skirting);
+
+  // Uzun duvarlara afiş as.
+  if (segmentLength > 2.4) {
+    const poster = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.min(1.0, segmentLength * 0.35), 0.78),
+      new THREE.MeshStandardMaterial({
+        color: 0x53688c,
+        roughness: 0.9,
+        emissive: 0x0e1622,
+        emissiveIntensity: 0.6,
+      }),
+    );
+    poster.position.set(side * (halfWidth - 0.11), 1.85, (zHigh + zLow) / 2);
+    poster.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    group.add(poster);
+
+    const posterLines = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.min(0.7, segmentLength * 0.22), 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x22303f, roughness: 0.95 }),
+    );
+    posterLines.position.set(side * (halfWidth - 0.1), 1.8, (zHigh + zLow) / 2);
+    posterLines.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    group.add(posterLines);
+
+    const posterFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.9, Math.min(1.12, segmentLength * 0.4)),
+      materials.trim,
+    );
+    posterFrame.position.set(side * (halfWidth - 0.08), 1.85, (zHigh + zLow) / 2);
+    group.add(posterFrame);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -878,10 +1135,22 @@ function injectStyles() {
   text-shadow: 0 2px 12px rgba(0,0,0,0.9); }
 .yh-hud-title { margin: 0; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.32em; }
 .yh-level { display: block; margin-top: 0.15rem; font-size: 0.72rem; letter-spacing: 0.22em; color: #7f8aa3; }
-.yh-file-status { display: inline-block; margin-top: 0.4rem; padding: 0.2rem 0.6rem; border-radius: 999px;
+.yh-objective { display: inline-block; margin-top: 0.4rem; padding: 0.2rem 0.6rem; border-radius: 999px;
   border: 1px solid rgba(255,255,255,0.18); background: rgba(10,12,18,0.6); font-size: 0.78rem; color: #b9c3d8; }
-.yh-file-status.yh-complete { color: #9dffc4; border-color: rgba(53, 255, 158, 0.7);
+.yh-objective.yh-complete { color: #9dffc4; border-color: rgba(53, 255, 158, 0.7);
   background: rgba(10, 60, 35, 0.55); }
+
+.yh-stamina { position: absolute; left: 1.25rem; bottom: 1.4rem; z-index: 21; width: 168px;
+  pointer-events: none; transition: bottom 0.2s ease; }
+.yh-stamina-mobile { bottom: 10.5rem; }
+.yh-stamina-label { display: block; font-size: 0.66rem; letter-spacing: 0.24em; color: #93a0b8;
+  margin-bottom: 0.3rem; text-shadow: 0 2px 10px rgba(0,0,0,0.9); }
+.yh-stamina-track { height: 8px; border-radius: 999px; overflow: hidden;
+  background: rgba(8,10,16,0.75); border: 1px solid rgba(255,255,255,0.2); }
+.yh-stamina-fill { height: 100%; width: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #43e0a0, #b6ff7a); transition: width 0.08s linear; }
+.yh-stamina-low .yh-stamina-fill { background: linear-gradient(90deg, #ff7a4d, #ff3b3b); }
+.yh-stamina-low .yh-stamina-label { color: #ffb3a0; }
 
 .yh-prompt { position: absolute; left: 50%; bottom: 8.5rem; transform: translateX(-50%); z-index: 20;
   padding: 0.45rem 1rem; border-radius: 8px; background: rgba(8,10,16,0.82);
@@ -903,7 +1172,8 @@ function injectStyles() {
 .yh-win button:hover { background: rgba(255,255,255,0.16); }
 
 .yh-touch { position: absolute; inset: 0; z-index: 15; touch-action: none; }
-.yh-touch::after { content: "Bakmak için sağ tarafı sürükle"; position: absolute; right: 1rem; top: 1rem;
+.yh-touch::after { content: "Bakmak için sağ tarafı sürükle · koşmak için joystick'i sonuna kadar it";
+  position: absolute; right: 1rem; top: 1rem; max-width: 15rem; text-align: right;
   color: rgba(255,255,255,0.45); font-size: 0.72rem; pointer-events: none; }
 .yh-look { position: absolute; inset: 0; touch-action: none; }
 .yh-stick { position: absolute; left: 1.5rem; bottom: 1.75rem; width: 120px; height: 120px; border-radius: 50%;
@@ -942,14 +1212,19 @@ function buildUi(mount: HTMLElement): UiRefs {
         </button>
       </div>
       <p class="yh-menu-note">
-        Seçim yaptığında oyun tam ekran açılır. 50 aşama; odalarda dosya ara, kapıyı aç.
+        Seçim yaptığında oyun tam ekran açılır. 50 aşama; görev her aşamada değişir.
       </p>
     </div>
 
     <div class="yh-hud yh-hidden">
       <p class="yh-hud-title">YETİMHANE</p>
       <span class="yh-level">AŞAMA 1 / 50</span>
-      <span class="yh-file-status"></span>
+      <span class="yh-objective"></span>
+    </div>
+
+    <div class="yh-stamina yh-hidden">
+      <span class="yh-stamina-label">KOŞMA</span>
+      <div class="yh-stamina-track"><div class="yh-stamina-fill"></div></div>
     </div>
 
     <div class="yh-prompt" hidden></div>
@@ -987,7 +1262,9 @@ function buildUi(mount: HTMLElement): UiRefs {
     startMobile: need('[data-mode="mobile"]'),
     hud: need(".yh-hud"),
     levelLabel: need(".yh-level"),
-    fileStatus: need(".yh-file-status"),
+    objectiveStatus: need(".yh-objective"),
+    stamina: need(".yh-stamina"),
+    staminaFill: need(".yh-stamina-fill"),
     prompt: need(".yh-prompt"),
     hint: need(".yh-hint"),
     pause: need(".yh-pause"),
