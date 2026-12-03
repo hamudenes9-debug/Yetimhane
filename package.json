@@ -1,6 +1,6 @@
 {
   "name": "yetimhane",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Yetimhane'de kalıyorsun ama kaçmaya çalışıyorsun. Three.js ile birinci şahıs kaçış oyunu.",
   "engines": {

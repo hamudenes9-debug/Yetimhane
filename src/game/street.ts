@@ -7,6 +7,7 @@
  */
 import * as THREE from "three";
 
+import type { HidingSpot } from "./chase";
 import { plasterTexture, tileTexture } from "./textures";
 
 export interface StreetScene {
@@ -15,6 +16,10 @@ export interface StreetScene {
   spawn: { x: number; z: number };
   /** Sınırlar: dışına çıkılamaz. */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Her binanın kapısı bir sığınak: hangisi olursa olsun girilebilir. */
+  hidingSpots: HidingSpot[];
+  /** Güvenlik görevlisinin sokağa çıktığı nokta (yetimhane kapısının önü). */
+  chaserSpawn: { x: number; z: number };
 }
 
 /** Deterministik gürültü — her oyunda aynı sokak. */
@@ -97,6 +102,25 @@ export function buildStreet(seed = 3): StreetScene {
     emissiveIntensity: 0.4,
   });
 
+  const hidingSpots: HidingSpot[] = [];
+  /** Yürünebilir alan: kapılar yalnızca bu aralıkta sığınak sayılır. */
+  const bounds = { minX: -16.1, maxX: 16.1, minZ: -58, maxZ: 6.6 };
+
+  const doorMaterial = new THREE.MeshStandardMaterial({
+    color: 0x3d2b1f,
+    roughness: 0.7,
+  });
+  const doorFrameMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8c7350,
+    roughness: 0.6,
+    metalness: 0.2,
+  });
+  const doorLightMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffe6b0,
+    emissive: 0xffc46b,
+    emissiveIntensity: 2.2,
+  });
+
   for (const side of [-1, 1] as const) {
     let z = -2;
     while (z > -68) {
@@ -110,6 +134,47 @@ export function buildStreet(seed = 3): StreetScene {
       );
       building.position.set(side * (17 + width / 2), height / 2, z - depth / 2);
       group.add(building);
+
+      // --- Giriş kapısı: her bina girilebilir ---------------------------
+      const doorZ = z - depth * 0.42;
+      const doorX = side * 16.94;
+
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.4), doorMaterial);
+      door.position.set(doorX, 1.2, doorZ);
+      door.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      group.add(door);
+
+      // Kapı kasası
+      for (const dz of [-0.85, 0.85]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.7, 0.14), doorFrameMaterial);
+        post.position.set(doorX - side * 0.06, 1.35, doorZ + dz);
+        group.add(post);
+      }
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 1.9), doorFrameMaterial);
+      lintel.position.set(doorX - side * 0.06, 2.72, doorZ);
+      group.add(lintel);
+
+      // Kapı önündeki basamak
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.16, 2.0),
+        new THREE.MeshStandardMaterial({ color: 0x6b6e76, roughness: 0.95 }),
+      );
+      step.position.set(side * 16.3, 0.08, doorZ);
+      group.add(step);
+
+      // Kapı üstündeki sıcak lamba — "buraya girebilirsin" işareti
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.42), doorLightMaterial);
+      lamp.position.set(doorX - side * 0.2, 2.95, doorZ);
+      group.add(lamp);
+
+      const doorLight = new THREE.PointLight(0xffc46b, 9, 7, 2);
+      doorLight.position.set(side * 16.1, 2.6, doorZ);
+      group.add(doorLight);
+
+      // Sokağın yürünebilir kısmındaki kapılar sığınak olur.
+      if (doorZ > bounds.minZ + 1.6 && doorZ < bounds.maxZ - 1) {
+        hidingSpots.push({ x: side * 16.1, z: doorZ, side, id: hidingSpots.length + 1 });
+      }
 
       // Cephe pencereleri (yola bakan yüz)
       const columns = 3;
@@ -214,6 +279,8 @@ export function buildStreet(seed = 3): StreetScene {
   return {
     group,
     spawn: { x: 0, z: 4.6 },
-    bounds: { minX: -10.4, maxX: 10.4, minZ: -58, maxZ: 6.6 },
+    bounds,
+    hidingSpots,
+    chaserSpawn: { x: 0, z: 6.2 },
   };
 }

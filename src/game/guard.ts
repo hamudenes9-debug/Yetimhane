@@ -1,11 +1,16 @@
 /**
  * Nöbetçi hoca.
  *
- * Her koridorda bir nöbetçi volta atar. Görüş konisi içinde ve aynı koridorda
- * yakalarsa **şüphe barı** dolar. Bar dolunca yakalanırsın ve aşama baştan başlar.
- * Odalara girmez, duvarların arkasını görmez.
+ * Her koridorda bir nöbetçi volta atar **ve odalara da girer**. Görüş konisi
+ * içinde ve aynı bölgede (koridor ya da aynı oda) yakalarsa **şüphe barı**
+ * dolar. Bar dolunca yakalanırsın ve aşama baştan başlar.
  *
- * Mantık (görüş + şüphe) saf fonksiyonlarda; motor sadece konumu günceller.
+ * Şüphe iki yerden gelir:
+ *  - görülmek (yavaş yükselir, gözden kaybolunca iner),
+ *  - bir şey **çalmak** (anında sıçrar; üst sınırı var, tek başına yakalatmaz).
+ *
+ * Mantık (devriye + görüş + şüphe) saf fonksiyonlarda; motor sadece konumu
+ * günceller.
  */
 import * as THREE from "three";
 
@@ -22,71 +27,155 @@ export const GUARD_HALF_FOV = (33 * Math.PI) / 180;
 export const SUSPICION_RISE = 0.62;
 
 /** Görülmediğinde şüphenin azalma hızı (1 / saniye). */
-export const SUSPICION_FALL = 0.42;
+export const SUSPICION_FALL = 0.3;
+
+/** Bir şey çalmanın şüpheye eklediği miktar. */
+export const THEFT_SUSPICION = 0.32;
+
+/** Hırsızlıktan gelen şüphenin üst sınırı: tek başına yakalatmaz. */
+export const THEFT_SUSPICION_CAP = 0.9;
+
+/** Bir odada ne kadar oyalanır (saniye). */
+export const ROOM_SEARCH_SECONDS = 1.6;
+
+export interface GuardWaypoint {
+  x: number;
+  z: number;
+  /** Bu noktada kaç saniye bekleyecek. */
+  wait: number;
+  /** Nokta bir odanın içindeyse o odanın id'si. */
+  roomId: number | null;
+}
+
+export interface GuardPatrol {
+  speed: number;
+  route: GuardWaypoint[];
+}
 
 export interface GuardState {
   x: number;
   z: number;
   /** Yön (radyan); 0 → -z yönüne bakıyor. */
   yaw: number;
-  /** +1: koridorun başına doğru, -1: sonuna doğru. */
-  direction: 1 | -1;
-}
-
-export interface GuardPatrol {
-  minZ: number;
-  maxZ: number;
-  speed: number;
+  /** Rotadaki sıradaki nokta. */
+  waypoint: number;
+  /** Mevcut noktada geçirilen süre. */
+  waitTimer: number;
+  /** Nöbetçi şu anda bir odanın içindeyse o odanın id'si. */
+  roomId: number | null;
 }
 
 /**
- * Nöbetçiyi oyuncunun **karşı ucunda** başlatır; oyuncuya doğru yürür.
- * Böylece aşama başında burun buruna gelinmez.
+ * Devriye rotası: koridoru boydan boya yürürken **her odanın içine** girer,
+ * birkaç saniye bakar, sonra koridora döner.
  */
-export function createGuardState(level: LevelConfig): GuardState {
-  const middle = (level.maxZ + level.minZ) / 2;
-  const playerAtTop = level.spawn.z > middle;
-
-  return {
-    x: 0,
-    z: playerAtTop ? level.minZ + 3 : level.maxZ - 3,
-    yaw: playerAtTop ? Math.PI : 0,
-    direction: playerAtTop ? 1 : -1,
-  };
-}
-
 export function patrolFor(level: LevelConfig): GuardPatrol {
-  return {
-    minZ: level.minZ + 2.4,
-    maxZ: level.maxZ - 2.4,
-    speed: 1.15 + (level.index % 4) * 0.12,
-  };
-}
+  const route: GuardWaypoint[] = [{ x: 0, z: level.maxZ - 2.6, wait: 0.7, roomId: null }];
 
-/** Nöbetçiyi bir kare ilerletir (ileri-geri volta). */
-export function stepGuard(guard: GuardState, patrol: GuardPatrol, delta: number): void {
-  const step = patrol.speed * delta;
-  guard.z += guard.direction * step;
-
-  if (guard.z <= patrol.minZ) {
-    guard.z = patrol.minZ;
-    guard.direction = 1;
-  } else if (guard.z >= patrol.maxZ) {
-    guard.z = patrol.maxZ;
-    guard.direction = -1;
+  const rooms = level.rooms.slice().sort((a, b) => b.z - a.z);
+  for (const room of rooms) {
+    // Kapı önü → odanın içi → tekrar kapı önü (duvardan geçmemek için).
+    route.push({ x: 0, z: room.z, wait: 0.25, roomId: null });
+    route.push({
+      x: room.side * (level.halfWidth + room.width * 0.55),
+      z: room.z,
+      wait: ROOM_SEARCH_SECONDS,
+      roomId: room.id,
+    });
+    route.push({ x: 0, z: room.z, wait: 0.25, roomId: null });
   }
 
-  // Yön -1: -z'ye bakıyor (yaw 0). Yön +1: +z'ye bakıyor (yaw π).
-  guard.yaw = guard.direction === 1 ? Math.PI : 0;
+  route.push({ x: 0, z: level.minZ + 2.6, wait: 0.9, roomId: null });
+
+  return {
+    speed: 1.2 + (level.index % 4) * 0.1,
+    route,
+  };
+}
+
+/**
+ * Nöbetçiyi oyuncunun **karşı ucunda** başlatır; böylece aşama başında burun
+ * buruna gelinmez.
+ */
+export function createGuardState(
+  level: LevelConfig,
+  patrol: GuardPatrol = patrolFor(level),
+): GuardState {
+  const route = patrol.route;
+  let index = 0;
+  let farthest = -1;
+
+  route.forEach((point, i) => {
+    const distance = Math.hypot(point.x - level.spawn.x, point.z - level.spawn.z);
+    if (distance > farthest) {
+      farthest = distance;
+      index = i;
+    }
+  });
+
+  const start: GuardWaypoint = route[index] ?? { x: 0, z: level.minZ + 2.6, wait: 0, roomId: null };
+  const dx = level.spawn.x - start.x;
+  const dz = level.spawn.z - start.z;
+
+  return {
+    x: start.x,
+    z: start.z,
+    yaw: Math.atan2(-dx, -dz),
+    waypoint: (index + 1) % route.length,
+    waitTimer: 0,
+    roomId: start.roomId ?? null,
+  };
+}
+
+/** Nöbetçiyi bir kare ilerletir: sıradaki noktaya yürür, varınca bekler. */
+export function stepGuard(guard: GuardState, patrol: GuardPatrol, delta: number): void {
+  const route = patrol.route;
+  if (route.length === 0) return;
+
+  const dt = Math.max(0, Math.min(delta, 0.25));
+  const wp = route[guard.waypoint % route.length];
+  if (!wp) return;
+
+  const dx = wp.x - guard.x;
+  const dz = wp.z - guard.z;
+  const distance = Math.hypot(dx, dz);
+
+  if (distance < 0.18) {
+    guard.roomId = wp.roomId;
+    guard.waitTimer += dt;
+
+    if (guard.waitTimer >= wp.wait) {
+      guard.waypoint = (guard.waypoint + 1) % route.length;
+      guard.waitTimer = 0;
+      guard.roomId = null;
+    }
+    return;
+  }
+
+  guard.roomId = null;
+  guard.yaw = Math.atan2(-dx, -dz);
+
+  const step = patrol.speed * dt;
+  if (step >= distance) {
+    guard.x = wp.x;
+    guard.z = wp.z;
+  } else {
+    guard.x += (dx / distance) * step;
+    guard.z += (dz / distance) * step;
+  }
 }
 
 /**
  * Nöbetçi oyuncuyu görüyor mu?
  *
+ * Duvarlar görüşü keser: nöbetçi ile oyuncu **aynı bölgede** değilse (biri
+ * koridorda, diğeri odada) görmez. Nöbetçi odaya girdiğinde o odanın içindeki
+ * oyuncuyu görür — bu yüzden odalar artık kesin sığınak değil.
+ *
  * @param guard       Nöbetçi durumu
  * @param player      Oyuncunun konumu
  * @param level       Aşama (duvarlar/bölgeler için)
- * @param visibility  1 = tam aydınlık, 0,5 = ışıklar kapalı (menzil yarıya iner)
+ * @param visibility  1 = tam aydınlık, 0,55 = ışıklar kapalı (menzil kısalır)
  */
 export function guardSeesPlayer(
   guard: GuardState,
@@ -94,15 +183,17 @@ export function guardSeesPlayer(
   level: LevelConfig,
   visibility = 1,
 ): boolean {
+  const guardRegion = regionAt(level, guard.x, guard.z);
+  const playerRegion = regionAt(level, player.x, player.z);
+
+  if (!guardRegion || guardRegion !== playerRegion) return false;
+
   const dx = player.x - guard.x;
   const dz = player.z - guard.z;
   const distance = Math.hypot(dx, dz);
 
   if (distance < 0.001) return true;
   if (distance > GUARD_VISION_RANGE * visibility) return false;
-
-  // Duvarlar görüşü keser: oyuncu odadaysa koridordaki nöbetçi göremez.
-  if (regionAt(level, player.x, player.z) !== "corridor") return false;
 
   const forwardX = -Math.sin(guard.yaw);
   const forwardZ = -Math.cos(guard.yaw);
@@ -119,10 +210,27 @@ export function stepSuspicion(value: number, seen: boolean, delta: number): numb
 }
 
 /**
+ * Çalma anında şüpheyi sıçratır.
+ *
+ * Üst sınır `cap`: hırsızlık tek başına barı doldurup yakalatmaz, ama nöbetçi
+ * seni görürse barın dolması çok daha kolay olur.
+ */
+export function addSuspicion(
+  value: number,
+  amount = THEFT_SUSPICION,
+  cap = THEFT_SUSPICION_CAP,
+): number {
+  // Sınır, mevcut değerin altına inmesin: çalma şüpheyi asla azaltmaz.
+  const ceiling = Math.max(cap, value);
+  return Math.min(ceiling, Math.max(0, value + amount));
+}
+
+/**
  * Nöbetçinin 3B modeli: pardösü, kafa, kasket, el feneri.
  * Işık konisi (SpotLight) modelin içinde, ileri bakar.
  */
-export function buildGuardMesh(): THREE.Group {
+export function buildGuardMesh(options: { flashlight?: boolean } = {}): THREE.Group {
+  const { flashlight = true } = options;
   const group = new THREE.Group();
 
   const coat = new THREE.MeshStandardMaterial({ color: 0x2f3440, roughness: 0.9 });
@@ -163,6 +271,8 @@ export function buildGuardMesh(): THREE.Group {
     arm.position.set(side * 0.42, 1.1, 0);
     group.add(arm);
   }
+
+  if (!flashlight) return group;
 
   // El feneri
   const torch = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.24, 8), brass);

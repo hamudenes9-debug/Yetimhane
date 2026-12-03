@@ -59,4 +59,39 @@ describe("final sokağı", () => {
     expect(width).toBeGreaterThan(10);
     expect(length).toBeGreaterThan(40);
   });
+
+  it("her binanın girilebilir bir kapısı var", () => {
+    expect(street.hidingSpots.length).toBeGreaterThanOrEqual(6);
+
+    const sides = new Set(street.hidingSpots.map((spot) => spot.side));
+    expect(sides.has(-1)).toBe(true);
+    expect(sides.has(1)).toBe(true);
+
+    for (const spot of street.hidingSpots) {
+      // Kapı sınıra yakın ama ulaşılabilir olmalı.
+      expect(Math.abs(spot.x)).toBeLessThanOrEqual(street.bounds.maxX);
+      expect(Math.abs(spot.x)).toBeGreaterThan(street.bounds.maxX - 3);
+      expect(spot.z).toBeGreaterThan(street.bounds.minZ);
+      expect(spot.z).toBeLessThan(street.bounds.maxZ);
+    }
+  });
+
+  it("güvenlik görevlisi sokağın başında, sınırların içinde doğuyor", () => {
+    const { x, z } = street.chaserSpawn;
+    expect(x).toBeGreaterThanOrEqual(street.bounds.minX);
+    expect(x).toBeLessThanOrEqual(street.bounds.maxX);
+    expect(z).toBeGreaterThanOrEqual(street.bounds.minZ);
+    expect(z).toBeLessThanOrEqual(street.bounds.maxZ);
+    // Oyuncunun arkasında başlamalı.
+    expect(z).toBeGreaterThan(street.spawn.z);
+  });
+
+  it("kapılar ışıklı: sokakta girilecek yer belli", () => {
+    const lights: THREE.PointLight[] = [];
+    street.group.traverse((child) => {
+      if (child instanceof THREE.PointLight) lights.push(child);
+    });
+    // 4 sokak lambası + her kapının üstünde bir lamba.
+    expect(lights.length).toBeGreaterThanOrEqual(4 + street.hidingSpots.length);
+  });
 });

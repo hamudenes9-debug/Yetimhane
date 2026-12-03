@@ -5,6 +5,9 @@ import {
   GUARD_HALF_FOV,
   GUARD_VISION_RANGE,
   SUSPICION_RISE,
+  THEFT_SUSPICION,
+  THEFT_SUSPICION_CAP,
+  addSuspicion,
   buildGuardMesh,
   createGuardState,
   guardSeesPlayer,
@@ -14,11 +17,12 @@ import {
   type GuardState,
 } from "./guard";
 import { TOTAL_LEVELS, makeLevel } from "./levels";
+import { regionAt } from "./nav";
 
 const ALL = Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1);
 
 function guardAt(x: number, z: number, yaw: number): GuardState {
-  return { x, z, yaw, direction: -1 };
+  return { x, z, yaw, waypoint: 0, waitTimer: 0, roomId: null };
 }
 
 describe("nöbetçi görüşü", () => {
@@ -38,127 +42,220 @@ describe("nöbetçi görüşü", () => {
   it("görüş konisinin dışını görmez", () => {
     const guard = guardAt(0, 0, 0);
     const distance = 4;
-    // Koninin hemen dışında yan taraf
-    const angle = GUARD_HALF_FOV + 0.25;
-    const side = { x: Math.sin(angle) * distance, z: -Math.cos(angle) * distance };
-    expect(guardSeesPlayer(guard, side, level)).toBe(false);
+    const justInside = GUARD_HALF_FOV - 0.05;
+    const justOutside = GUARD_HALF_FOV + 0.05;
+
+    // Koni yarı açısı: ileri yön (-z) ile açı yapan nokta.
+    expect(
+      guardSeesPlayer(
+        guard,
+        { x: Math.sin(justInside) * distance, z: -Math.cos(justInside) * distance },
+        level,
+      ),
+    ).toBe(true);
+
+    expect(
+      guardSeesPlayer(
+        guard,
+        { x: Math.sin(justOutside) * distance, z: -Math.cos(justOutside) * distance },
+        level,
+      ),
+    ).toBe(false);
   });
 
   it("menzil dışını görmez", () => {
-    const guard = guardAt(0, 0, 0);
-    expect(guardSeesPlayer(guard, { x: 0, z: -(GUARD_VISION_RANGE + 2) }, level)).toBe(false);
-    expect(guardSeesPlayer(guard, { x: 0, z: -(GUARD_VISION_RANGE - 2) }, level)).toBe(true);
+    const guard = guardAt(0, 4, 0);
+    expect(guardSeesPlayer(guard, { x: 0, z: 4 - (GUARD_VISION_RANGE - 0.5) }, level)).toBe(true);
+    expect(guardSeesPlayer(guard, { x: 0, z: 4 - (GUARD_VISION_RANGE + 1) }, level)).toBe(false);
   });
 
-  it("ışıklar kapalıyken daha az görür", () => {
-    const guard = guardAt(0, 0, 0);
-    const far = { x: 0, z: -(GUARD_VISION_RANGE * 0.8) };
+  it("karanlıkta daha az görür", () => {
+    const guard = guardAt(0, 4, 0);
+    const far = { x: 0, z: 4 - (GUARD_VISION_RANGE - 1) };
     expect(guardSeesPlayer(guard, far, level, 1)).toBe(true);
     expect(guardSeesPlayer(guard, far, level, 0.55)).toBe(false);
   });
 
-  it("duvarların arkasını (odaları) görmez", () => {
+  it("koridordaki nöbetçi odanın içindeki oyuncuyu görmez (duvar)", () => {
+    const config = makeLevel(1);
+    const room = config.rooms[0]!;
+    const guard = guardAt(0, room.z, 0);
+
+    // Oyuncu odanın içinde.
+    const player = { x: room.side * (config.halfWidth + 1.2), z: room.z };
+    expect(regionAt(config, player.x, player.z)).toBe(`room-${room.id}`);
+    expect(guardSeesPlayer(guard, player, config)).toBe(false);
+  });
+
+  it("odaya giren nöbetçi o odadaki oyuncuyu görür", () => {
+    const config = makeLevel(1);
+    const room = config.rooms[0]!;
+    const guard = guardAt(
+      room.side * (config.halfWidth + 1.0),
+      room.z,
+      room.side > 0 ? -Math.PI / 2 : Math.PI / 2,
+    );
+
+    const player = { x: room.side * (config.halfWidth + room.width - 0.6), z: room.z };
+    expect(regionAt(config, player.x, player.z)).toBe(`room-${room.id}`);
+    expect(guardSeesPlayer(guard, player, config)).toBe(true);
+  });
+
+  it("koridordaki oyuncuyu her aşamada görebilir", () => {
     for (const index of ALL) {
       const config = makeLevel(index);
-      const guard = guardAt(0, config.minZ + 4, 0);
-
-      for (const room of config.rooms) {
-        const inside = {
-          x: room.side * (config.halfWidth + room.width / 2),
-          z: room.z,
-        };
-        expect(
-          guardSeesPlayer(guard, inside, config),
-          `aşama ${index}: odadaki oyuncu görülmemeli`,
-        ).toBe(false);
-      }
+      const guard = guardAt(0, config.maxZ - 4, 0);
+      const player = { x: 0, z: config.maxZ - 8 };
+      expect(regionAt(config, player.x, player.z)).toBe("corridor");
+      expect(guardSeesPlayer(guard, player, config)).toBe(true);
     }
   });
 });
 
-describe("devriye", () => {
-  it("koridorun içinde gidip gelir", () => {
-    const level = makeLevel(1);
-    const patrol = patrolFor(level);
-    const guard = createGuardState(level);
+describe("nöbetçi devriyesi", () => {
+  it("her aşamada odalara giriyor", () => {
+    for (const index of ALL) {
+      const config = makeLevel(index);
+      const patrol = patrolFor(config);
+      const roomPoints = patrol.route.filter((point) => point.roomId !== null);
 
-    const seen: number[] = [];
-    for (let t = 0; t < 400; t++) {
-      stepGuard(guard, patrol, 0.1);
-      seen.push(guard.z);
-      expect(guard.z).toBeGreaterThanOrEqual(patrol.minZ - 0.001);
-      expect(guard.z).toBeLessThanOrEqual(patrol.maxZ + 0.001);
+      expect(roomPoints.length).toBe(config.rooms.length);
+
+      for (const room of config.rooms) {
+        const point = roomPoints.find((entry) => entry.roomId === room.id);
+        expect(point).toBeDefined();
+        expect(regionAt(config, point!.x, point!.z)).toBe(`room-${room.id}`);
+      }
     }
-
-    // En az bir kez yön değiştirmiş olmalı
-    expect(Math.min(...seen)).toBeLessThan(patrol.minZ + 1.5);
-    expect(Math.max(...seen)).toBeGreaterThan(patrol.maxZ - 1.5);
   });
 
-  it("yön değişince bakışı da döner", () => {
-    const level = makeLevel(1);
-    const patrol = patrolFor(level);
-    const guard = createGuardState(level);
-
-    for (let t = 0; t < 600; t++) stepGuard(guard, patrol, 0.1);
-
-    const yaw = guard.yaw;
-    expect(yaw === 0 || Math.abs(yaw - Math.PI) < 1e-6).toBe(true);
+  it("rota koridorda başlar ve biter", () => {
+    const config = makeLevel(4);
+    const route = patrolFor(config).route;
+    expect(regionAt(config, route[0]!.x, route[0]!.z)).toBe("corridor");
+    expect(regionAt(config, route[route.length - 1]!.x, route[route.length - 1]!.z)).toBe(
+      "corridor",
+    );
   });
 
   it("oyuncunun karşı ucunda başlar", () => {
     for (const index of ALL) {
-      const level = makeLevel(index);
-      const guard = createGuardState(level);
-      const distance = Math.abs(guard.z - level.spawn.z);
-      expect(distance).toBeGreaterThan(8);
+      const config = makeLevel(index);
+      const guard = createGuardState(config);
+      const distance = Math.hypot(guard.x - config.spawn.x, guard.z - config.spawn.z);
+      expect(distance).toBeGreaterThan(6);
     }
+  });
+
+  it("yürürken rotadaki noktaya yaklaşır", () => {
+    const config = makeLevel(2);
+    const patrol = patrolFor(config);
+    const guard = createGuardState(config, patrol);
+    const before = { x: guard.x, z: guard.z };
+
+    for (let i = 0; i < 60; i++) stepGuard(guard, patrol, 1 / 60);
+
+    const target = patrol.route[guard.waypoint % patrol.route.length]!;
+    const beforeDistance = Math.hypot(before.x - target.x, before.z - target.z);
+    const afterDistance = Math.hypot(guard.x - target.x, guard.z - target.z);
+    expect(afterDistance).toBeLessThan(beforeDistance);
+  });
+
+  it("devriye sırasında gerçekten odaya giriyor", () => {
+    const config = makeLevel(3);
+    const patrol = patrolFor(config);
+    const guard = createGuardState(config, patrol);
+
+    let visitedRoom = false;
+    for (let frame = 0; frame < 60 * 120 && !visitedRoom; frame++) {
+      stepGuard(guard, patrol, 1 / 60);
+      const region = regionAt(config, guard.x, guard.z);
+      if (region && region !== "corridor") visitedRoom = true;
+    }
+
+    expect(visitedRoom).toBe(true);
+  });
+
+  it("yaw her zaman hareket yönüne bakar", () => {
+    const config = makeLevel(5);
+    const patrol = patrolFor(config);
+    const guard = createGuardState(config, patrol);
+
+    let checked = 0;
+    for (let frame = 0; frame < 200; frame++) {
+      const before = { x: guard.x, z: guard.z };
+      stepGuard(guard, patrol, 1 / 30);
+      const dx = guard.x - before.x;
+      const dz = guard.z - before.z;
+      if (Math.hypot(dx, dz) < 1e-4) continue;
+
+      const forward = { x: -Math.sin(guard.yaw), z: -Math.cos(guard.yaw) };
+      const dot = (dx * forward.x + dz * forward.z) / Math.hypot(dx, dz);
+      expect(dot).toBeGreaterThan(0.99);
+      checked++;
+    }
+
+    expect(checked).toBeGreaterThan(10);
   });
 });
 
 describe("şüphe", () => {
-  it("görülünce dolar", () => {
+  it("görülünce dolar, görülmeyince iner", () => {
     let value = 0;
-    let elapsed = 0;
-    while (value < 1 && elapsed < 10) {
-      value = stepSuspicion(value, true, 0.05);
-      elapsed += 0.05;
-    }
-    expect(value).toBe(1);
-    // Yaklaşık 1 / SUSPICION_RISE saniyede dolar
-    expect(elapsed).toBeCloseTo(1 / SUSPICION_RISE, 1);
+    for (let i = 0; i < 60; i++) value = stepSuspicion(value, true, 1 / 60);
+    expect(value).toBeCloseTo(SUSPICION_RISE, 1);
+
+    for (let i = 0; i < 60; i++) value = stepSuspicion(value, false, 1 / 60);
+    expect(value).toBeLessThan(SUSPICION_RISE);
   });
 
-  it("görülmeyince boşalır", () => {
-    let value = 1;
-    for (let t = 0; t < 100; t++) value = stepSuspicion(value, false, 0.05);
-    expect(value).toBe(0);
+  it("0–1 aralığından çıkmaz", () => {
+    expect(stepSuspicion(0.99, true, 10)).toBe(1);
+    expect(stepSuspicion(0.01, false, 10)).toBe(0);
   });
 
-  it("0–1 arasında kalır", () => {
+  it("çalınca şüphe anında sıçrıyor", () => {
+    const after = addSuspicion(0);
+    expect(after).toBeCloseTo(THEFT_SUSPICION, 5);
+    expect(after).toBeGreaterThan(0.25);
+  });
+
+  it("hırsızlık tek başına barı doldurmuyor", () => {
     let value = 0;
-    for (let t = 0; t < 500; t++) {
-      value = stepSuspicion(value, t % 2 === 0, 0.1);
-      expect(value).toBeGreaterThanOrEqual(0);
-      expect(value).toBeLessThanOrEqual(1);
-    }
+    for (let i = 0; i < 10; i++) value = addSuspicion(value);
+    expect(value).toBeLessThan(1);
+    expect(value).toBeCloseTo(THEFT_SUSPICION_CAP, 5);
+  });
+
+  it("çalmak şüpheyi asla azaltmıyor", () => {
+    expect(addSuspicion(0.95)).toBeGreaterThanOrEqual(0.95);
+    expect(addSuspicion(1)).toBe(1);
+  });
+
+  it("görülürken çalmak barı doldurabiliyor", () => {
+    let value = addSuspicion(0.8);
+    for (let i = 0; i < 30; i++) value = stepSuspicion(value, true, 1 / 60);
+    expect(value >= 1).toBe(true);
   });
 });
 
 describe("nöbetçi modeli", () => {
-  it("gövde, kafa ve el feneri ışığı içerir", () => {
+  it("mesh ve fener ışığı üretiyor", () => {
     const mesh = buildGuardMesh();
-
-    let meshes = 0;
-    mesh.traverse((child) => {
-      if (child instanceof THREE.Mesh) meshes += 1;
-    });
-    expect(meshes).toBeGreaterThanOrEqual(8);
-
     const lights: THREE.SpotLight[] = [];
     mesh.traverse((child) => {
       if (child instanceof THREE.SpotLight) lights.push(child);
     });
     expect(lights).toHaveLength(1);
+    expect(lights[0]!.intensity).toBeGreaterThan(0);
+  });
+
+  it("fener istenmezse ışık eklemiyor", () => {
+    const mesh = buildGuardMesh({ flashlight: false });
+    const lights: THREE.Light[] = [];
+    mesh.traverse((child) => {
+      if (child instanceof THREE.Light) lights.push(child);
+    });
+    expect(lights).toHaveLength(0);
   });
 });

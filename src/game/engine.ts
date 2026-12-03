@@ -4,21 +4,36 @@
  * Çatıdan bağımsız vanilla TypeScript. Hem Next.js uygulaması hem de tek
  * dosyalık HTML sürümü aynı motoru kullanır.
  *
- * 20 aşama: koridor + odalar. Her koridorda bir nöbetçi hoca devriye gezer;
- * görülürsen şüphe barı dolar, dolunca yakalanırsın.
+ * 20 aşama: koridor + odalar. Her koridorda bir nöbetçi hoca devriye gezer,
+ * odalara da girer. Görülürsen ya da bir şey çalarsan şüphe barı dolar,
+ * dolunca yakalanırsın.
  * Görev aşamaya göre değişir: dosya topla, anahtar bul, şalterleri indir.
+ * Finalde sokakta bir güvenlik görevlisi seni kovalar; herhangi bir binaya
+ * girip saklanınca oyun biter.
  * Koşmak sınırlı: dayanıklılık barı boşalınca durmak zorundasın.
  */
 import * as THREE from "three";
 
+import {
+  buildChaserMesh,
+  chaserCaught,
+  createChaser,
+  hidingSpotNear,
+  stepChaser,
+  type Chaser,
+  type HidingSpot,
+} from "./chase";
+import { CREDITS_TAGLINE, creditsRowsHtml } from "./credits";
 import { buildFurniture } from "./furniture";
 import {
+  addSuspicion,
   buildGuardMesh,
   createGuardState,
   guardSeesPlayer,
   patrolFor,
   stepGuard,
   stepSuspicion,
+  type GuardPatrol,
   type GuardState,
 } from "./guard";
 import { ROOM_LABELS, TOTAL_LEVELS, type TargetKind, makeLevel } from "./levels";
@@ -65,6 +80,7 @@ interface UiRefs {
   stamina: HTMLDivElement;
   staminaFill: HTMLDivElement;
   suspicion: HTMLDivElement;
+  suspicionLabel: HTMLSpanElement;
   suspicionFill: HTMLDivElement;
   prompt: HTMLDivElement;
   progress: HTMLDivElement;
@@ -72,6 +88,13 @@ interface UiRefs {
   hint: HTMLDivElement;
   pause: HTMLDivElement;
   fade: HTMLDivElement;
+  credits: HTMLDivElement;
+  creditsGo: HTMLButtonElement;
+  menuCredits: HTMLButtonElement;
+  end: HTMLDivElement;
+  endText: HTMLParagraphElement;
+  endCredits: HTMLDivElement;
+  endRestart: HTMLButtonElement;
   streetNote: HTMLDivElement;
   restart: HTMLButtonElement;
   touch: HTMLDivElement;
@@ -160,7 +183,12 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     /** Aşama başında kısa bir nefes payı: nöbetçi hemen şüphelenmesin. */
     graceUntil: 0,
     guard: null as GuardState | null,
+    guardPatrol: null as GuardPatrol | null,
     guardMesh: null as THREE.Group | null,
+    chaser: null as Chaser | null,
+    chaserMesh: null as THREE.Group | null,
+    /** Sokağa sığındıysa oyun bitti. */
+    hidden: false,
     interactHeld: false,
     holdProgress: 0,
     holdTarget: null as GameTarget | null,
@@ -183,6 +211,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   let frame = 0;
   let lastPrompt: string | null = null;
   let lastHint: string | null = null;
+  let hintTimer = 0;
   let lastStaminaPercent = -1;
   let lastSuspicionPercent = -1;
 
@@ -221,6 +250,13 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     ui.hint.hidden = text === null;
   };
 
+  /** Kısa süre görünen bilgi balonu (üst üste binen zamanlayıcı yok). */
+  const flashHint = (text: string, ms = 3200) => {
+    setHint(text);
+    window.clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => setHint(null), ms);
+  };
+
   const updateHud = () => {
     const { mission } = state.config;
     ui.levelLabel.textContent = `AŞAMA ${state.level} / ${TOTAL_LEVELS}`;
@@ -238,6 +274,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     ui.suspicionFill.style.width = `${percent}%`;
     ui.suspicion.classList.toggle("yh-suspicion-high", value >= 0.6);
     ui.suspicion.classList.toggle("yh-suspicion-seen", value > 0.02);
+    ui.suspicionLabel.textContent = value > 0.02 ? `ŞÜPHE %${percent}` : "ŞÜPHE";
   };
 
   const updateStamina = (value: number) => {
@@ -607,12 +644,15 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     group.add(sign);
 
     // --- Nöbetçi hoca ------------------------------------------------
-    const guardState = createGuardState(config);
+    // Rota bir kez hesaplanır: koridor + her odanın içi.
+    const patrol = patrolFor(config);
+    const guardState = createGuardState(config, patrol);
     const guardMesh = buildGuardMesh();
     guardMesh.position.set(guardState.x, 0, guardState.z);
     guardMesh.rotation.y = guardState.yaw;
     group.add(guardMesh);
     state.guard = guardState;
+    state.guardPatrol = patrol;
     state.guardMesh = guardMesh;
     state.suspicion = 0;
     state.seen = false;
@@ -741,8 +781,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   const announceMission = () => {
     const { mission } = state.config;
     const labels = [...new Set(state.config.rooms.map((room) => ROOM_LABELS[room.type]))];
-    setHint(`Görev: ${mission.title} — ${mission.hint} (${labels.join(", ")})`);
-    window.setTimeout(() => setHint(null), 6500);
+    flashHint(`Görev: ${mission.title} — ${mission.hint} (${labels.join(", ")})`, 6500);
   };
 
   // --- Tam ekran -------------------------------------------------------
@@ -777,6 +816,9 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     ui.stamina.classList.toggle("yh-stamina-mobile", chosen === "mobile");
     document.body.classList.add("yh-playing");
 
+    ui.credits.classList.add("yh-hidden");
+    ui.end.classList.add("yh-hidden");
+
     if (chosen === "desktop") gl.domElement.requestPointerLock?.();
     void enterFullscreen();
   };
@@ -802,11 +844,31 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     if (exitPivot) exitPivot.rotation.y = -Math.PI / 2.1;
 
     writeProgress(Math.min(state.level + 1, TOTAL_LEVELS));
-    setHint("Kapı açıldı. Geç.");
+    flashHint("Kapı açıldı. Geç.");
     setPrompt(null);
   };
 
-  /** Sokağa çık: final. */
+  /** Güvenlik görevlisini sokağın başına koyar. */
+  const placeChaser = () => {
+    const street = state.street;
+    if (!street) return;
+
+    if (state.chaserMesh) {
+      street.group.remove(state.chaserMesh);
+      disposeObject(state.chaserMesh);
+      state.chaserMesh = null;
+    }
+
+    const chaser = createChaser(street.chaserSpawn);
+    const mesh = buildChaserMesh();
+    mesh.position.set(chaser.x, 0, chaser.z);
+    street.group.add(mesh);
+
+    state.chaser = chaser;
+    state.chaserMesh = mesh;
+  };
+
+  /** Sokağa çık: final — artık bir güvenlik peşinde. */
   const enterStreet = () => {
     disposeLevel();
     setPrompt(null);
@@ -817,6 +879,9 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     levelGroup = street.group;
     state.street = street;
     state.phase = "street";
+    state.hidden = false;
+    state.chaser = null;
+    state.chaserMesh = null;
 
     scene.fog = new THREE.FogExp2(0x0a1220, 0.012);
     scene.background = new THREE.Color(0x070b14);
@@ -826,15 +891,69 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     state.pitch = 0;
     camera.rotation.set(0, 0, 0, "YXZ");
 
+    placeChaser();
+
     writeProgress(1);
-    ui.levelLabel.textContent = "DIŞARIDASIN";
-    ui.objectiveStatus.textContent = `${TOTAL_LEVELS} / ${TOTAL_LEVELS} AŞAMA`;
-    ui.objectiveStatus.classList.add("yh-complete");
+    ui.levelLabel.textContent = "SOKAK";
+    ui.objectiveStatus.textContent = "BİNAYA GİR VE SAKLAN";
+    ui.objectiveStatus.classList.remove("yh-complete");
     ui.streetNote.classList.remove("yh-hidden");
     ui.hud.classList.remove("yh-hidden");
-    ui.stamina.classList.add("yh-hidden");
+    // Kaçmak için koşmak gerekiyor: dayanıklılık barı sokakta da açık.
+    ui.stamina.classList.remove("yh-hidden");
     ui.suspicion.classList.add("yh-hidden");
+    flashHint("Arkanda bir güvenlik var. Koş ve bir binaya gir!", 5200);
+
     if (document.pointerLockElement) document.exitPointerLock();
+  };
+
+  /** Güvenlik yakaladı: sokak baştan. */
+  const caughtBySecurity = () => {
+    const street = state.street;
+    if (!state.running || !street) return;
+
+    state.running = false;
+    state.interactHeld = false;
+    state.holdProgress = 0;
+    setPrompt(null);
+    ui.fade.classList.add("yh-fade-on");
+    flashHint("Güvenlik yakaladı! Sokak baştan.", 2600);
+
+    if (state.chaser) state.chaser.catches += 1;
+
+    window.setTimeout(() => {
+      camera.position.set(street.spawn.x, EYE_HEIGHT, street.spawn.z);
+      state.yaw = 0;
+      state.pitch = 0;
+      camera.rotation.set(0, 0, 0, "YXZ");
+      stamina.value = 1;
+      stamina.exhausted = false;
+      placeChaser();
+      state.running = true;
+      ui.fade.classList.remove("yh-fade-on");
+    }, 700);
+  };
+
+  /** Bir binanın kapısından içeri gir: oyun bitti. */
+  const hideInBuilding = (spot: HidingSpot) => {
+    if (state.hidden) return;
+
+    state.hidden = true;
+    state.running = false;
+    state.interactHeld = false;
+    setPrompt(null);
+    setHint(null);
+    ui.fade.classList.add("yh-fade-on");
+
+    window.setTimeout(() => {
+      ui.hud.classList.add("yh-hidden");
+      ui.streetNote.classList.add("yh-hidden");
+      ui.touch.classList.add("yh-hidden");
+      ui.endText.textContent = `${spot.id}. binaya girdin ve kapıyı kapattın. Güvenlik dışarıda kaldı.`;
+      ui.end.classList.remove("yh-hidden");
+      if (document.pointerLockElement) document.exitPointerLock();
+      ui.fade.classList.remove("yh-fade-on");
+    }, 420);
   };
 
   /** Eşikten geçince: sonraki aşama (ya da sokak). */
@@ -867,7 +986,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     state.interactHeld = false;
     ui.fade.classList.add("yh-fade-on");
     setPrompt(null);
-    setHint("Nöbetçi seni gördü. Aşama baştan.");
+    flashHint("Nöbetçi seni gördü. Aşama baştan.", 3000);
     updateSuspicion(1);
 
     window.setTimeout(() => {
@@ -886,13 +1005,21 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     if (target.kind === "switch" && target.lamp) {
       target.lamp.light.intensity = 0;
       target.lamp.material.color.setHex(0x2a2a2a);
-      setHint(`Şalter indi. ${state.taken}/${state.total} — ışık söndü.`);
-    } else if (target.kind === "key") {
-      setHint("Anahtar sende. Koridorun sonundaki kapıya git.");
-    } else if (state.taken >= state.total) {
-      setHint("Hepsi tamam. Koridorun sonundaki kapıya git.");
+      flashHint(`Şalter indi. ${state.taken}/${state.total} — ışık söndü, nöbetçi daha az görür.`);
     } else {
-      setHint(`${state.config.mission.label}: ${state.taken}/${state.total}`);
+      // "Bir şey çalarsan şüphe artsın": her dosya/anahtar şüpheyi sıçratır.
+      state.suspicion = addSuspicion(state.suspicion);
+      updateSuspicion(state.suspicion);
+      const percent = Math.round(state.suspicion * 100);
+      const what = target.kind === "key" ? "Anahtarı aldın" : "Dosyayı aldın";
+
+      if (state.taken >= state.total) {
+        flashHint(`${what} — şüphe %${percent}. Hepsi tamam, koridorun sonundaki kapıya git.`);
+      } else {
+        flashHint(
+          `${what} — şüphe %${percent}. ${state.config.mission.label}: ${state.taken}/${state.total}`,
+        );
+      }
     }
 
     updateHud();
@@ -1051,18 +1178,36 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   ui.interactBtn.addEventListener("pointercancel", holdOff);
   ui.interactBtn.addEventListener("pointerleave", holdOff);
 
+  ui.creditsGo.addEventListener("click", () => {
+    ui.credits.classList.add("yh-hidden");
+    ui.menu.classList.remove("yh-hidden");
+  });
+
+  ui.menuCredits.addEventListener("click", () => {
+    ui.credits.classList.remove("yh-hidden");
+    ui.menu.classList.add("yh-hidden");
+  });
+
   ui.pause.addEventListener("click", () => gl.domElement.requestPointerLock?.());
   gl.domElement.addEventListener("click", onCanvasClick);
 
-  ui.restart.addEventListener("click", () => {
+  const restartGame = () => {
     state.phase = "stage";
     state.street = null;
+    state.hidden = false;
+    state.chaser = null;
+    state.chaserMesh = null;
+    state.suspicion = 0;
     scene.background = new THREE.Color(0x04050a);
     ui.streetNote.classList.add("yh-hidden");
+    ui.end.classList.add("yh-hidden");
     ui.objectiveStatus.classList.remove("yh-complete");
     scene.fog = new THREE.FogExp2(0x04050a, 0.04);
     goToLevel(1);
-  });
+  };
+
+  ui.restart.addEventListener("click", restartGame);
+  ui.endRestart.addEventListener("click", restartGame);
 
   document.addEventListener("keydown", onKeyDown);
   document.addEventListener("keyup", onKeyUp);
@@ -1153,9 +1298,10 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       camera.position.y = EYE_HEIGHT + (moving ? Math.sin(state.walkTime * 4.5) * 0.03 : 0);
       camera.rotation.set(state.pitch, state.yaw, 0, "YXZ");
 
-      // --- Nöbetçi hoca: devriye + görüş + şüphe -------------------
+      // --- Nöbetçi hoca: devriye (odalara da girer) + görüş + şüphe ---
       if (state.phase === "stage" && state.guard) {
-        stepGuard(state.guard, patrolFor(state.config), delta);
+        const patrol = state.guardPatrol ?? patrolFor(state.config);
+        stepGuard(state.guard, patrol, delta);
 
         if (state.guardMesh) {
           state.guardMesh.position.set(state.guard.x, 0, state.guard.z);
@@ -1173,6 +1319,24 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
         updateSuspicion(state.suspicion);
 
         if (state.suspicion >= 1) caughtByGuard();
+      }
+
+      // --- Sokak: güvenlik kovalıyor, binaya girip saklan --------------
+      if (state.phase === "street" && state.street && state.chaser) {
+        const street = state.street;
+
+        stepChaser(state.chaser, camera.position, delta, street.bounds);
+
+        if (state.chaserMesh) {
+          state.chaserMesh.position.set(state.chaser.x, 0, state.chaser.z);
+          const cdx = camera.position.x - state.chaser.x;
+          const cdz = camera.position.z - state.chaser.z;
+          if (Math.hypot(cdx, cdz) > 0.1) {
+            state.chaserMesh.rotation.y = Math.atan2(-cdx, -cdz);
+          }
+        }
+
+        if (chaserCaught(state.chaser, camera.position)) caughtBySecurity();
       }
 
       // --- Etkileşim: aynı bölgede + yakın olmalı -----------------
@@ -1219,7 +1383,15 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       const doorDistance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
       const nearDoor = state.phase === "stage" && doorDistance < DOOR_DISTANCE;
 
+      const hidingSpot =
+        state.phase === "street" && state.street
+          ? hidingSpotNear(state.street.hidingSpots, camera.position)
+          : null;
+
       const actionLabel = (() => {
+        if (state.phase === "street") {
+          return hidingSpot ? "Binaya gir ve saklan" : null;
+        }
         if (nearTarget) {
           const verb =
             nearTarget.kind === "switch"
@@ -1242,6 +1414,9 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       } else {
         setPrompt(null);
       }
+
+      // Sığınak kapısında E: içeri gir, oyun biter.
+      if (hidingSpot && state.interactHeld) hideInBuilding(hidingSpot);
 
       // Açık kapıdan geçince aşama ilerler (kazanma ekranı yok).
       if (state.phase === "stage" && state.doorOpen && camera.position.z < state.exitZ - 0.3) {
@@ -1369,6 +1544,46 @@ function injectStyles() {
 .yh-menu-note { margin: 0; color: #7f8aa3; font-size: 0.8rem; text-align: center; max-width: 34rem; }
 .yh-menu-error { color: #ffb3b3; font-size: 1.1rem; text-align: center; line-height: 1.8; }
 
+.yh-credits { position: absolute; inset: 0; z-index: 32; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0.9rem; padding: 2rem 1.5rem;
+  background: radial-gradient(circle at 50% 30%, rgba(30, 20, 26, 0.96), rgba(3, 3, 7, 0.99));
+  text-align: center; overflow-y: auto; }
+.yh-credits-kicker { margin: 0; font-size: 0.68rem; letter-spacing: 0.42em; color: #ff8f8f;
+  text-transform: uppercase; }
+.yh-credits-title { margin: 0; font-size: clamp(2.2rem, 7.5vw, 4rem); font-weight: 800;
+  letter-spacing: 0.24em; text-indent: 0.24em; text-shadow: 0 0 46px rgba(255, 59, 59, 0.4); }
+.yh-credits-tag { margin: 0 0 0.6rem; color: #8f9ab0; font-size: 0.82rem; letter-spacing: 0.1em; }
+.yh-credits-list, .yh-end-credits { display: grid; gap: 0.55rem; margin: 0; width: min(520px, 100%);
+  padding: 0.9rem 1.1rem; border-top: 1px solid rgba(255,255,255,0.12);
+  border-bottom: 1px solid rgba(255,255,255,0.12); }
+.yh-credit { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.yh-credit dt { margin: 0; font-size: 0.68rem; letter-spacing: 0.2em; color: #8e9ab2;
+  text-transform: uppercase; }
+.yh-credit dd { margin: 0; font-size: 0.95rem; color: #f0f3fa; font-weight: 600; text-align: right; }
+.yh-credits-go, .yh-menu-credits, .yh-end-restart { padding: 0.7rem 1.6rem; border-radius: 10px;
+  border: 1px solid rgba(255, 140, 140, 0.55); background: rgba(60, 20, 24, 0.75); color: #ffe6e6;
+  font: inherit; font-size: 0.95rem; font-weight: 600; letter-spacing: 0.08em; cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease; }
+.yh-credits-go:hover, .yh-menu-credits:hover, .yh-end-restart:hover { transform: translateY(-2px);
+  background: rgba(96, 28, 34, 0.85); }
+.yh-menu-credits { padding: 0.45rem 1.1rem; font-size: 0.78rem; font-weight: 500;
+  letter-spacing: 0.16em; border-color: rgba(255,255,255,0.2); background: rgba(20,24,34,0.7);
+  color: #b9c3d8; }
+
+.yh-end { position: absolute; inset: 0; z-index: 34; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0.8rem; padding: 2rem 1.5rem;
+  background: radial-gradient(circle at 50% 35%, rgba(16, 34, 26, 0.97), rgba(3, 5, 9, 0.99));
+  text-align: center; overflow-y: auto; }
+.yh-end-kicker { margin: 0; font-size: 0.68rem; letter-spacing: 0.44em; color: #7cf0b4;
+  text-transform: uppercase; }
+.yh-end-title { margin: 0; font-size: clamp(2rem, 8vw, 3.6rem); font-weight: 800;
+  letter-spacing: 0.2em; text-indent: 0.2em; color: #eafff3;
+  text-shadow: 0 0 44px rgba(53, 255, 158, 0.35); }
+.yh-end-text, .yh-end-line { margin: 0; color: #a9b6c9; font-size: 0.9rem; max-width: 30rem;
+  line-height: 1.6; }
+.yh-end-line { color: #7c8aa0; font-size: 0.8rem; }
+.yh-end-credits { margin: 0.4rem 0 0.2rem; }
+
 .yh-hud { position: absolute; top: 1.1rem; left: 1.25rem; z-index: 20; pointer-events: none;
   text-shadow: 0 2px 12px rgba(0,0,0,0.9); }
 .yh-hud-title { margin: 0; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.32em; }
@@ -1419,7 +1634,7 @@ function injectStyles() {
 .yh-street-note { position: absolute; right: 1.25rem; bottom: 1.4rem; z-index: 22;
   display: flex; flex-direction: column; align-items: flex-end; gap: 0.6rem; text-align: right; }
 .yh-street-note p { margin: 0; color: #cfd8ea; font-size: 0.92rem; letter-spacing: 0.04em;
-  text-shadow: 0 2px 12px rgba(0,0,0,0.9); }
+  max-width: 15rem; text-shadow: 0 2px 12px rgba(0,0,0,0.9); }
 .yh-street-note button { padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer;
   border: 1px solid rgba(255,255,255,0.28); background: rgba(18,24,36,0.85); color: inherit;
   font: inherit; font-size: 0.82rem; }
@@ -1453,7 +1668,15 @@ function buildUi(mount: HTMLElement): UiRefs {
   host.innerHTML = `
     <div class="yh-canvas"></div>
 
-    <div class="yh-menu">
+    <div class="yh-credits">
+      <p class="yh-credits-kicker">BİR KAÇIŞ HİKÂYESİ</p>
+      <h1 class="yh-credits-title">YETİMHANE</h1>
+      <p class="yh-credits-tag">${CREDITS_TAGLINE}</p>
+      <dl class="yh-credits-list">${creditsRowsHtml()}</dl>
+      <button class="yh-credits-go" type="button">Başla →</button>
+    </div>
+
+    <div class="yh-menu yh-hidden">
       <h1 class="yh-menu-title">YETİMHANE</h1>
       <p class="yh-menu-sub">Buradan çıkmalısın.</p>
       <p class="yh-menu-question">Nasıl oynamak istersin?</p>
@@ -1470,8 +1693,10 @@ function buildUi(mount: HTMLElement): UiRefs {
         </button>
       </div>
       <p class="yh-menu-note">
-        Seçim yaptığında oyun tam ekran açılır. 20 aşama, 4 farklı görev, her koridorda bir nöbetçi.
+        Seçim yaptığında oyun tam ekran açılır. 20 aşama, 4 farklı görev, odalara giren nöbetçiler
+        ve finalde seni kovalayan bir güvenlik.
       </p>
+      <button class="yh-menu-credits" type="button">Yapımcılar</button>
     </div>
 
     <div class="yh-hud yh-hidden">
@@ -1497,8 +1722,17 @@ function buildUi(mount: HTMLElement): UiRefs {
     <div class="yh-pause yh-hidden">Devam etmek için tıkla</div>
 
     <div class="yh-street-note yh-hidden">
-      <p>Dışarıdasın. Sokak senin.</p>
+      <p>Güvenlik peşinde! Koş, bir binaya gir ve E ile saklan.</p>
       <button type="button" class="yh-restart">Baştan oyna</button>
+    </div>
+
+    <div class="yh-end yh-hidden">
+      <p class="yh-end-kicker">KAÇTIN</p>
+      <h2 class="yh-end-title">SAKLANDIN</h2>
+      <p class="yh-end-text"></p>
+      <p class="yh-end-line">20 aşama, 20 nöbetçi, bir sokak. Arkanda yetimhane, önünde şehir.</p>
+      <div class="yh-end-credits">${creditsRowsHtml()}</div>
+      <button class="yh-end-restart" type="button">Baştan oyna</button>
     </div>
 
     <div class="yh-fade"></div>
@@ -1523,6 +1757,13 @@ function buildUi(mount: HTMLElement): UiRefs {
     canvasHost: need(".yh-canvas"),
     menu: need(".yh-menu"),
     menuNote: need(".yh-menu-note"),
+    menuCredits: need(".yh-menu-credits"),
+    credits: need(".yh-credits"),
+    creditsGo: need(".yh-credits-go"),
+    end: need(".yh-end"),
+    endText: need(".yh-end-text"),
+    endCredits: need(".yh-end-credits"),
+    endRestart: need(".yh-end-restart"),
     startDesktop: need('[data-mode="desktop"]'),
     startMobile: need('[data-mode="mobile"]'),
     hud: need(".yh-hud"),
@@ -1531,6 +1772,7 @@ function buildUi(mount: HTMLElement): UiRefs {
     stamina: need(".yh-stamina"),
     staminaFill: need(".yh-stamina-fill"),
     suspicion: need(".yh-suspicion"),
+    suspicionLabel: need(".yh-suspicion-label"),
     suspicionFill: need(".yh-suspicion-fill"),
     prompt: need(".yh-prompt"),
     progress: need(".yh-progress"),

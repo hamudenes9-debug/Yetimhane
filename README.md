@@ -5,6 +5,18 @@
 > **Yetimhane'de kalıyorsun ama kaçmaya çalışıyorsun.**
 > Three.js ile yapılmış, tarayıcıda çalışan birinci şahıs kaçış oyunu.
 
+## Jenerik
+
+Oyun açılır açılmaz bu liste tam ekran görünür; `Başla` ile mod seçimine geçilir.
+Finalde, bir binaya sığındığında aynı liste bir kez daha çıkar.
+
+|                   |                                        |
+| ----------------- | -------------------------------------- |
+| **Yapımcılar**    | Enes Talha · Hamza Güney · Osman İlhan |
+| **Hata Bildiren** | Ömer Yusuf                             |
+| **Tasarım**       | Enes Talha                             |
+| **Ek Fikirler**   | Hamza Güney · Osman İlhan              |
+
 ## Oyun hakkında
 
 Gözlerini karanlık bir koridorda açıyorsun. Koridorun iki yanında kapılar var:
@@ -19,58 +31,64 @@ Elinde bir plan yok, sadece koridor, odalar ve zaman. Ara, bul, kaç.
 Aşağıdaki kareler, motorun kurduğu **gerçek sahneden** yazılım rasterleyici ile üretildi
 (WebGL ekran görüntüsü değil; ışıklandırma yaklaşıktır, oyunda daha canlı görünür).
 
-| Koridor                        | Yatakhane                                |
-| ------------------------------ | ---------------------------------------- |
-| ![](docs/onizleme/koridor.png) | ![](docs/onizleme/yatakhane.png)         |
-| **Sınıf**                      | **Öğretmenler odası**                    |
-| ![](docs/onizleme/sinif.png)   | ![](docs/onizleme/ogretmenler-odasi.png) |
+| Koridor                              | Yatakhane                                |
+| ------------------------------------ | ---------------------------------------- |
+| ![](docs/onizleme/koridor.png)       | ![](docs/onizleme/yatakhane.png)         |
+| **Sınıf**                            | **Öğretmenler odası**                    |
+| ![](docs/onizleme/sinif.png)         | ![](docs/onizleme/ogretmenler-odasi.png) |
+| **Nöbetçi hoca**                     | **Sokak: güvenlik kovalıyor**            |
+| ![](docs/onizleme/nobetci.png)       | ![](docs/onizleme/sokak-kovalama.png)    |
+| **Sığınak kapıları**                 | **Final: sokak**                         |
+| ![](docs/onizleme/sokak-kapilar.png) | ![](docs/onizleme/sokak.png)             |
 
-## Durum: v0.7.0 — nöbetçi hoca, şüphe barı, 20 aşama
+## Durum: v1.0.0 — jenerik, odalara giren nöbetçiler, sokakta kovalama
 
-Oyun **20 aşamadan** oluşuyor. Koridorlar eski sürümün **iki katı**
-(26–37 m uzunluk, 8,4–9,8 m genişlik) ve her koridorda bir **nöbetçi hoca** var.
-Her aşamada:
+Oyun **20 aşamadan** oluşuyor. Koridorlar **iki kat** büyük
+(26–37 m uzunluk, 8,4–9,8 m genişlik) ve her koridorda bir **nöbetçi hoca** var —
+artık odalara da giriyor. Her aşamada:
 
 - koridorun uzunluğu, genişliği ve tavan yüksekliği,
-- **kaç oda** olduğu (2 → 6) ve **hangi tarafta** durdukları,
+- **kaç oda** olduğu (2 → 5) ve **hangi tarafta** durdukları,
 - odaların tipi: **yatakhane**, **sınıf**, **öğretmenler odası**,
 - odaların boyutu, aydınlatma rengi ve sis yoğunluğu,
 - **görevin** (dosya / anahtar / şalter / sessiz) ve başlangıç noktan (bazen bir odanın içinde)
 
 değişiyor. İlerlemen tarayıcıda saklanır; kaldığın aşamadan devam edersin.
 
-| Var                                                      | Henüz yok           |
-| -------------------------------------------------------- | ------------------- |
-| Büyük açılış menüsü: **Bilgisayar / Mobil** seçimi       | Görevli (NPC)       |
-| Seçimden sonra otomatik **tam ekran**                    | Ses ve müzik        |
-| **50 aşama**, her biri farklı yerleşim                   | Kaydetme / bölümler |
-| **Odalar**: yatakhane, sınıf, öğretmenler odası          | Envanter UI'si      |
-| **Kendi tasarladığımız yatak** — kodla üretilen 3B ranza | Çoklu dil           |
-| Odalarda **dosya arama** — hepsi toplanınca kapı açılır  |                     |
-| HUD'da `AŞAMA n / 50` ve `DOSYA x / y` sayacı            |                     |
-| PC: WASD + fare, pointer lock                            |                     |
-| Mobil: sanal joystick + sürükleyerek bakma               |                     |
-| Başarı ekranı ve sonraki aşamaya geçiş                   |                     |
+| Var                                                           | Henüz yok      |
+| ------------------------------------------------------------- | -------------- |
+| Açılışta **jenerik** (yapımcılar, tasarım, ek fikirler)       | Ses ve müzik   |
+| Büyük açılış menüsü: **Bilgisayar / Mobil** seçimi            | Envanter UI'si |
+| Seçimden sonra otomatik **tam ekran**                         | Çoklu dil      |
+| **20 aşama**, her biri farklı yerleşim                        | Bulut kaydı    |
+| **Odalar**: yatakhane, sınıf, öğretmenler odası               |                |
+| **Kendi tasarladığımız yatak** — kodla üretilen 3B ranza      |                |
+| Her koridorda **nöbetçi hoca**; odalara da girer              |                |
+| **Şüphe barı**: görülmek ve **hırsızlık** doldurur            |                |
+| HUD'da `AŞAMA n / 20` ve görev sayacı                         |                |
+| Sokağa çıkınca **güvenlik kovalar**, binaya girip saklanırsın |                |
+| PC: WASD + fare, pointer lock                                 |                |
+| Mobil: sanal joystick + sürükleyerek bakma                    |                |
 
 ## Kontroller
 
 **Bilgisayar**
 
-| Tuş             | İşlev                  |
-| --------------- | ---------------------- |
-| `W` `A` `S` `D` | Yürü                   |
-| `Shift`         | Koş                    |
-| Fare            | Etrafına bak           |
-| `E`             | Dosyayı al / kapıyı aç |
-| `Esc`           | Fareyi serbest bırak   |
+| Tuş             | İşlev                               |
+| --------------- | ----------------------------------- |
+| `W` `A` `S` `D` | Yürü                                |
+| `Shift`         | Koş                                 |
+| Fare            | Etrafına bak                        |
+| `E`             | Dosyayı al · kapıyı aç · binaya gir |
+| `Esc`           | Fareyi serbest bırak                |
 
 **Mobil**
 
-| Dokunuş                | İşlev                  |
-| ---------------------- | ---------------------- |
-| Sol alttaki joystick   | Yürü                   |
-| Sağ tarafı sürükle     | Etrafına bak           |
-| Sağ alttaki sarı buton | Dosyayı al / kapıyı aç |
+| Dokunuş                | İşlev                               |
+| ---------------------- | ----------------------------------- |
+| Sol alttaki joystick   | Yürü                                |
+| Sağ tarafı sürükle     | Etrafına bak                        |
+| Sağ alttaki sarı buton | Dosyayı al · kapıyı aç · binaya gir |
 
 Hedefler odaların içinde, mobilyanın üstünde hafifçe parlar. Yanına geldiğinde ekranın
 altında `E — Dosyayı al` yazar. Hepsini topladığında koridorun sonundaki kırmızı kapı açılır.
@@ -78,6 +96,33 @@ altında `E — Dosyayı al` yazar. Hepsini topladığında koridorun sonundaki 
 Odalar kapısız değil: koridordan her odaya **kapı boşluğundan** girilir, duvarların
 içinden geçemezsin. Oda mobilyaları (ranza, sıra, dolap) çarpışma hesabına dahil değil;
 aynı masanın etrafında dolaşabilirsin.
+
+### Şüphe barı: neden dolar?
+
+Sağ üstteki **ŞÜPHE** barı iki yerden dolar ve ikisi de ekranda yazıyla söylenir:
+
+1. **Nöbetçi seni görürse** — bar yavaşça dolar, yanında `ŞÜPHE %38` yazar. Gözden
+   kaybolunca kendi kendine boşalır. Nöbetçi artık odalara da girdiği için bir odada
+   saklanmak seni her zaman kurtarmıyor; kapıyı gözlüyorsa içeri girip bakıyor.
+2. **Bir şey çalarsan** — dosya/anahtar aldığın anda bar sıçrar ve
+   `Dosyayı aldın — şüphe %32` balonu çıkar. Hırsızlığın sıçratması tek başına
+   yakalatmaz (en fazla %90'a çıkar), ama nöbetçi o sırada seni görürse bar hızla dolar
+   ve **yakalanırsın**: ekran kararır, aşama baştan başlar.
+
+Yani durup dururken şüphe yok: ya görülmüşsündür ya da bir şey çalmışsındır. Şalter
+indirmek hırsızlık değil — o yüzden şüphe çıkarmaz, ama ışıkları söndürüp nöbetçinin
+menzilini %45'e kadar kısar.
+
+### Sokak: güvenlik ve saklanma
+
+20. aşamayı bitirip sokağa adım attığında arkanda **bir güvenlik görevlisi** belirir.
+    Yürüyerek kaçamazsın (o 3,2 m/s, sen 2,4 m/s); koşarsan arayı açarsın ama koşma barı
+    2,5 saniyede doluyor.
+
+Tek çıkış: **herhangi bir binanın kapısından içeri girmek**. Kapılar sıcak bir lambayla
+aydınlatılmış, hangisini seçersen seç saklanabilirsin. Kapının önünde ekranın altında
+`E — Binaya gir ve saklan` yazar; yakalanırsan sokak baştan başlar, sığınırsan
+**SAKLANDIN** ekranı ve jenerik gelir.
 
 ## Teknoloji
 
@@ -175,15 +220,17 @@ npm run build:standalone
 │   │   └── globals.css           # HUD, başlangıç ekranı, ipucu stilleri
 │   ├── game/
 │   │   ├── engine.ts             # OYUN MOTORU: sahne, odalar, dosyalar, menü, kontroller
-│   │   ├── levels.ts             # 50 aşamanın üreteci (oda sayısı, tipi, hedefler)
-│   │   ├── missions.ts           # görev tipleri: dosya / anahtar / şalter / karışık
+│   │   ├── levels.ts             # 20 aşamanın üreteci (oda sayısı, tipi, hedefler)
+│   │   ├── missions.ts           # görev tipleri: dosya / anahtar / şalter / sessiz
 │   │   ├── stamina.ts            # dayanıklılık: tükenme ve 2,5 sn'de dolma
 │   │   ├── furniture.ts          # kodla çizilen mobilya: ranza, sıra, dolap, dekor
 │   │   ├── textures.ts           # prosedürel karo/sıva/halı dokuları
 │   │   ├── targets.ts            # hedeflerin (şalter vb.) konumu
 │   │   ├── interaction.ts        # "aynı bölgede + yakın" etkileşim kuralı
-│   │   ├── guard.ts              # nöbetçi: devriye, görüş konisi, şüphe
-│   │   ├── street.ts             # final sokağı (bina, lamba, ay, yıldızlar)
+│   │   ├── guard.ts              # nöbetçi: odaya giren devriye, görüş konisi, şüphe
+│   │   ├── chase.ts              # sokaktaki güvenlik: kovalama, yakalama, saklanma
+│   │   ├── credits.ts            # jenerik listesi (tek kaynak)
+│   │   ├── street.ts             # final sokağı: binalar, sığınak kapıları, lambalar
 │   │   └── nav.ts                # yürünebilirlik + BFS ile ulaşılabilirlik
 │   ├── components/
 │   │   └── game/GameCanvas.tsx   # motoru React'e bağlayan ince sarmalayıcı
@@ -250,8 +297,8 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 ## Yol haritası
 
 - [x] Anahtar toplama ve kapının açılması
-- [x] 50 aşama ve ilerleme kaydı
-- [x] Dört farklı görev tipi (dosya / anahtar / şalter / karışık)
+- [x] 20 aşama ve ilerleme kaydı
+- [x] Dört farklı görev tipi (dosya / anahtar / şalter / sessiz)
 - [x] Koşma ve limitli dayanıklılık barı
 - [x] Duvardan geçmeyen etkileşim + basılı tutarak arama
 - [x] Aşama sonu ekranı yerine akıcı geçiş, finalde sokak
@@ -260,6 +307,9 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 - [x] Kendi çizdiğimiz yatak — harici 3B model bağımlılığı kaldırıldı
 - [x] Ana menü ve PC/Mobil seçimi
 - [x] Görevli/NPC devriye ve yakalanma (şüphe barı)
+- [x] Nöbetçilerin odalara girmesi, çalınca şüphenin artması
+- [x] Sokağa çıkınca güvenlik kovalaması ve binalara saklanma
+- [x] Açılış jeneriği (yapımcılar, tasarım, ek fikirler)
 - [ ] Ses tasarımı (ayak sesi, kapı gıcırtısı, ortam)
 - [x] Mobil dokunmatik kontrol
 - [ ] Bölüm yapısı ve ana menü

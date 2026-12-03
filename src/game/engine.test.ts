@@ -145,6 +145,68 @@ describe("createGame", () => {
     game.dispose();
   });
 
+  it("açılışta jenerik gösterir, Başla ile menüye geçer", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    const credits = mount.querySelector<HTMLDivElement>(".yh-credits");
+    expect(credits).not.toBeNull();
+    expect(credits?.classList.contains("yh-hidden")).toBe(false);
+    expect(mount.querySelector(".yh-menu")?.classList.contains("yh-hidden")).toBe(true);
+
+    const text = credits?.textContent ?? "";
+    for (const name of [
+      "Yapımcılar",
+      "Enes Talha",
+      "Hamza Güney",
+      "Osman İlhan",
+      "Ömer Yusuf",
+      "Tasarım",
+      "Ek Fikirler",
+    ]) {
+      expect(text).toContain(name);
+    }
+
+    mount.querySelector<HTMLButtonElement>(".yh-credits-go")?.click();
+
+    expect(credits?.classList.contains("yh-hidden")).toBe(true);
+    expect(mount.querySelector(".yh-menu")?.classList.contains("yh-hidden")).toBe(false);
+
+    game.dispose();
+  });
+
+  it("menüden jenerik tekrar açılabiliyor", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    mount.querySelector<HTMLButtonElement>(".yh-credits-go")?.click();
+    mount.querySelector<HTMLButtonElement>(".yh-menu-credits")?.click();
+
+    expect(mount.querySelector(".yh-credits")?.classList.contains("yh-hidden")).toBe(false);
+
+    game.dispose();
+  });
+
+  it("şüphe barının yüzdesi yazılı olarak da görünüyor", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    expect(mount.querySelector(".yh-suspicion-label")?.textContent).toBe("ŞÜPHE");
+
+    game.dispose();
+  });
+
+  it("sokak finali için saklanma ve bitiş ekranı hazır", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    expect(mount.querySelector(".yh-end")?.classList.contains("yh-hidden")).toBe(true);
+    expect(mount.querySelector(".yh-end-title")?.textContent).toBe("SAKLANDIN");
+    expect(mount.querySelector(".yh-street-note")?.textContent).toContain("Güvenlik");
+
+    game.dispose();
+  });
+
   it("dispose her şeyi temizler", () => {
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
