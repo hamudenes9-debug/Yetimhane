@@ -106,6 +106,30 @@ describe("createGame", () => {
     expect(labels.size).toBeGreaterThanOrEqual(3);
   });
 
+  it("aşama sonu ekranı yok: geçiş perdesi ve sokak notu var", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    // "AŞAMA BİTTİ" ekranı kaldırıldı; aşamalar arası geçiş perdeyle yapılıyor.
+    expect(mount.querySelector(".yh-win")).toBeNull();
+    expect(mount.querySelector(".yh-fade")).not.toBeNull();
+    expect(mount.querySelector(".yh-progress")).not.toBeNull();
+    expect(mount.querySelector(".yh-street-note")?.classList.contains("yh-hidden")).toBe(true);
+
+    game.dispose();
+  });
+
+  it("hedef arama çubuğu başlangıçta gizli", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    const progress = mount.querySelector<HTMLDivElement>(".yh-progress");
+    expect(progress?.hidden).toBe(true);
+    expect(mount.querySelector<HTMLDivElement>(".yh-progress-fill")?.style.width).toBe("0%");
+
+    game.dispose();
+  });
+
   it("dispose her şeyi temizler", () => {
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });

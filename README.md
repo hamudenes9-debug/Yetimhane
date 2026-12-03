@@ -25,7 +25,7 @@ Aşağıdaki kareler, motorun kurduğu **gerçek sahneden** yazılım rasterleyi
 | **Sınıf**                      | **Öğretmenler odası**                    |
 | ![](docs/onizleme/sinif.png)   | ![](docs/onizleme/ogretmenler-odasi.png) |
 
-## Durum: v0.5.0 — görevler değişiyor, koşma sınırlı
+## Durum: v0.6.0 — duvardan etkileşim yok, finalde sokak
 
 Oyun **50 aşamadan** oluşuyor ve artık sadece bir koridor değil. Her aşamada:
 
@@ -70,7 +70,7 @@ değişiyor. İlerlemen tarayıcıda saklanır; kaldığın aşamadan devam eder
 | Sağ tarafı sürükle     | Etrafına bak           |
 | Sağ alttaki sarı buton | Dosyayı al / kapıyı aç |
 
-Dosyalar odaların içinde, mobilyanın üstünde hafifçe parlar. Yanına geldiğinde ekranın
+Hedefler odaların içinde, mobilyanın üstünde hafifçe parlar. Yanına geldiğinde ekranın
 altında `E — Dosyayı al` yazar. Hepsini topladığında koridorun sonundaki kırmızı kapı açılır.
 
 Odalar kapısız değil: koridordan her odaya **kapı boşluğundan** girilir, duvarların
@@ -179,6 +179,8 @@ npm run build:standalone
 │   │   ├── furniture.ts          # kodla çizilen mobilya: ranza, sıra, dolap, dekor
 │   │   ├── textures.ts           # prosedürel karo/sıva/halı dokuları
 │   │   ├── targets.ts            # hedeflerin (şalter vb.) konumu
+│   │   ├── interaction.ts        # "aynı bölgede + yakın" etkileşim kuralı
+│   │   ├── street.ts             # final sokağı (bina, lamba, ay, yıldızlar)
 │   │   └── nav.ts                # yürünebilirlik + BFS ile ulaşılabilirlik
 │   ├── components/
 │   │   └── game/GameCanvas.tsx   # motoru React'e bağlayan ince sarmalayıcı
@@ -248,6 +250,8 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 - [x] 50 aşama ve ilerleme kaydı
 - [x] Dört farklı görev tipi (dosya / anahtar / şalter / karışık)
 - [x] Koşma ve limitli dayanıklılık barı
+- [x] Duvardan geçmeyen etkileşim + basılı tutarak arama
+- [x] Aşama sonu ekranı yerine akıcı geçiş, finalde sokak
 - [x] Prosedürel zemin/duvar dokuları ve oda dekoru
 - [x] Odalar (yatakhane / sınıf / öğretmenler odası) ve dosya arama
 - [x] Kendi çizdiğimiz yatak — harici 3B model bağımlılığı kaldırıldı

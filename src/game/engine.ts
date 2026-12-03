@@ -12,7 +12,9 @@ import * as THREE from "three";
 
 import { buildFurniture } from "./furniture";
 import { ROOM_LABELS, TOTAL_LEVELS, type TargetKind, makeLevel } from "./levels";
-import { isWalkable } from "./nav";
+import { canInteract, playerRegion } from "./interaction";
+import { isExitPassage, isWalkable } from "./nav";
+import { buildStreet, type StreetScene } from "./street";
 import { createStamina, stepStamina, type Stamina } from "./stamina";
 import { switchPosition } from "./targets";
 import { carpetTexture, plasterTexture, tileTexture } from "./textures";
@@ -33,7 +35,10 @@ export interface GameHandle {
 const EYE_HEIGHT = 1.65;
 const WALK_SPEED = 2.4;
 const RUN_SPEED = 4.6;
-const INTERACT_DISTANCE = 2.4;
+/** Kapıya yeterince yakın mı? (etkileşimden bağımsız) */
+const DOOR_DISTANCE = 1.9;
+/** Hedefi "aramak" için tuşu basılı tutma süresi (saniye). */
+const SEARCH_SECONDS = 0.8;
 const PROGRESS_KEY = "yetimhane:level";
 const STYLE_ID = "yetimhane-styles";
 
@@ -50,12 +55,13 @@ interface UiRefs {
   stamina: HTMLDivElement;
   staminaFill: HTMLDivElement;
   prompt: HTMLDivElement;
+  progress: HTMLDivElement;
+  progressFill: HTMLDivElement;
   hint: HTMLDivElement;
   pause: HTMLDivElement;
-  win: HTMLDivElement;
-  winTitle: HTMLHeadingElement;
-  winText: HTMLParagraphElement;
-  winButton: HTMLButtonElement;
+  fade: HTMLDivElement;
+  streetNote: HTMLDivElement;
+  restart: HTMLButtonElement;
   touch: HTMLDivElement;
   stick: HTMLDivElement;
   stickKnob: HTMLDivElement;
@@ -65,6 +71,8 @@ interface UiRefs {
 
 interface GameTarget {
   kind: TargetKind;
+  /** Hedefin bulunduğu bölge ("corridor" ya da "room-3"). */
+  region: string;
   object: THREE.Object3D;
   position: THREE.Vector3;
   collected: boolean;
@@ -132,6 +140,12 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     pitch: 0,
     walkTime: 0,
     exitZ: 0,
+    /** "stage" = aşama oynanıyor, "street" = final sokağı. */
+    phase: "stage" as "stage" | "street",
+    street: null as StreetScene | null,
+    interactHeld: false,
+    holdProgress: 0,
+    holdTarget: null as GameTarget | null,
   };
 
   const stamina: Stamina = createStamina();
@@ -248,7 +262,6 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     state.total = config.totalTargets;
     state.taken = 0;
     state.doorOpen = false;
-    state.won = false;
     state.yaw = 0;
     state.pitch = 0;
     state.walkTime = 0;
@@ -383,11 +396,35 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       }
     }
 
-    // Koridor uçları
-    for (const z of [maxZ, minZ]) {
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.2), corridorWallMaterial);
-      cap.position.set(0, height / 2, z);
-      group.add(cap);
+    // Koridor uçları: başlangıç tarafı dolu, çıkış tarafı kapı boşluklu.
+    const startCap = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, 0.2),
+      corridorWallMaterial,
+    );
+    startCap.position.set(0, height / 2, maxZ);
+    group.add(startCap);
+
+    const EXIT_GAP = 1.5;
+    const sidePieceWidth = halfWidth - EXIT_GAP / 2;
+
+    for (const sign of [-1, 1] as const) {
+      if (sidePieceWidth <= 0.05) continue;
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(sidePieceWidth, height, 0.2),
+        corridorWallMaterial,
+      );
+      wall.position.set(sign * (EXIT_GAP / 2 + sidePieceWidth / 2), height / 2, minZ);
+      group.add(wall);
+    }
+
+    const exitHeaderHeight = height - 2.35;
+    if (exitHeaderHeight > 0.05) {
+      const header = new THREE.Mesh(
+        new THREE.BoxGeometry(EXIT_GAP, exitHeaderHeight, 0.2),
+        corridorWallMaterial,
+      );
+      header.position.set(0, 2.35 + exitHeaderHeight / 2, minZ);
+      group.add(header);
     }
 
     // Tavan boruları
@@ -482,20 +519,22 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       } = buildFurniture(room, halfWidth, height);
       group.add(furniture);
 
+      const roomRegion = `room-${room.id}`;
+
       for (const spec of room.targets) {
         for (let n = 0; n < spec.count; n++) {
           if (spec.kind === "switch") {
             const spot = switchPosition(config, room);
-            targets.push(createSwitch(spot, { light, material: lampMaterial }, group));
+            targets.push(createSwitch(spot, roomRegion, { light, material: lampMaterial }, group));
             continue;
           }
 
           const anchor = anchors[(anchors.length - 1 - n + anchors.length) % anchors.length];
           if (!anchor) continue;
           if (spec.kind === "key") {
-            targets.push(createKey(anchor, group));
+            targets.push(createKey(anchor, roomRegion, group));
           } else {
-            targets.push(createFile(anchor, group));
+            targets.push(createFile(anchor, roomRegion, group));
           }
         }
       }
@@ -503,12 +542,12 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
 
     // --- Çıkış kapısı -------------------------------------------------
     const pivot = new THREE.Group();
-    pivot.position.set(-0.62, 0, config.exitZ);
+    pivot.position.set(-0.75, 0, config.exitZ);
     group.add(pivot);
     exitPivot = pivot;
 
     const doorMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.25, 2.25, 0.12),
+      new THREE.BoxGeometry(1.5, 2.3, 0.12),
       new THREE.MeshStandardMaterial({
         color: 0x2a0d0d,
         emissive: 0x8c1c1c,
@@ -516,12 +555,12 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
         roughness: 0.6,
       }),
     );
-    doorMesh.position.set(0.62, 1.125, 0);
+    doorMesh.position.set(0.75, 1.15, 0);
     pivot.add(doorMesh);
     exitDoor = doorMesh;
 
     const handle = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), metalMaterial);
-    handle.position.set(1.05, 1.05, 0.08);
+    handle.position.set(1.4, 1.05, 0.08);
     pivot.add(handle);
 
     const exitLight = new THREE.PointLight(0xff3b3b, 8, 8, 2);
@@ -543,7 +582,11 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   };
 
   /** Hedef: masaya bırakılmış, hafifçe parlayan kâğıt. */
-  const createFile = (anchor: THREE.Vector3, container: THREE.Group): GameTarget => {
+  const createFile = (
+    anchor: THREE.Vector3,
+    region: string,
+    container: THREE.Group,
+  ): GameTarget => {
     const object = new THREE.Group();
 
     const paper = new THREE.Mesh(
@@ -568,11 +611,11 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     object.position.y += 0.02;
     container.add(object);
 
-    return { kind: "file", object, position: object.position.clone(), collected: false };
+    return { kind: "file", region, object, position: object.position.clone(), collected: false };
   };
 
   /** Hedef: parlayan demir anahtar. */
-  const createKey = (anchor: THREE.Vector3, container: THREE.Group): GameTarget => {
+  const createKey = (anchor: THREE.Vector3, region: string, container: THREE.Group): GameTarget => {
     const object = new THREE.Group();
     const gold = new THREE.MeshStandardMaterial({
       color: 0xffcf5c,
@@ -600,12 +643,13 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     object.rotation.y = Math.PI * 0.25;
     container.add(object);
 
-    return { kind: "key", object, position: object.position.clone(), collected: false };
+    return { kind: "key", region, object, position: object.position.clone(), collected: false };
   };
 
   /** Hedef: duvardaki elektrik şalteri. */
   const createSwitch = (
     spot: { x: number; y: number; z: number },
+    region: string,
     lamp: { light: THREE.PointLight; material: THREE.MeshBasicMaterial },
     container: THREE.Group,
   ): GameTarget => {
@@ -634,6 +678,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
 
     return {
       kind: "switch",
+      region,
       object,
       position: object.position.clone(),
       collected: false,
@@ -673,7 +718,6 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     state.running = true;
     ui.menu.classList.add("yh-hidden");
     ui.hud.classList.remove("yh-hidden");
-    ui.win.classList.add("yh-hidden");
     ui.touch.classList.toggle("yh-hidden", chosen !== "mobile");
     ui.stamina.classList.remove("yh-hidden");
     ui.pause.classList.add("yh-hidden");
@@ -690,91 +734,110 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     state.running = true;
     stamina.value = 1;
     stamina.exhausted = false;
-    ui.win.classList.add("yh-hidden");
     ui.hud.classList.remove("yh-hidden");
     ui.stamina.classList.remove("yh-hidden");
     if (state.mode === "desktop") gl.domElement.requestPointerLock?.();
     else ui.touch.classList.remove("yh-hidden");
   };
 
-  const completeLevel = () => {
+  /** Kapıyı açar: artık eşikten geçince aşama kendiliğinden ilerler. */
+  const openExit = () => {
+    if (state.doorOpen) return;
     state.doorOpen = true;
-    state.won = true;
-    state.running = false;
 
     if (exitDoor) (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 2.4;
     if (exitPivot) exitPivot.rotation.y = -Math.PI / 2.1;
 
-    writeProgress(state.level + 1);
-    if (document.pointerLockElement) document.exitPointerLock();
-
-    const isLast = state.level >= TOTAL_LEVELS;
-    ui.winTitle.textContent = isLast ? "KAÇTIN" : `AŞAMA ${state.level} BİTTİ`;
-    ui.winText.textContent = isLast
-      ? `${TOTAL_LEVELS} aşamanın hepsini bitirdin. Tüm dosyalar sende.`
-      : `Sıradaki aşama: ${state.level + 1} / ${TOTAL_LEVELS}`;
-    ui.winButton.textContent = isLast ? "Baştan oyna" : "Sonraki aşama";
-
-    window.setTimeout(() => {
-      ui.win.classList.remove("yh-hidden");
-      ui.hud.classList.add("yh-hidden");
-      ui.touch.classList.add("yh-hidden");
-      ui.stamina.classList.add("yh-hidden");
-      setPrompt(null);
-      setHint(null);
-    }, 550);
+    writeProgress(Math.min(state.level + 1, TOTAL_LEVELS));
+    setHint("Kapı açıldı. Geç.");
+    setPrompt(null);
   };
 
-  // --- Etkileşim -------------------------------------------------------
-  const interact = () => {
-    if (!state.running || state.won) return;
+  /** Sokağa çık: final. */
+  const enterStreet = () => {
+    disposeLevel();
+    setPrompt(null);
+    setHint(null);
 
-    let nearest: GameTarget | null = null;
-    let nearestDistance = INTERACT_DISTANCE;
-    for (const target of targets) {
-      if (target.collected) continue;
-      const distance = camera.position.distanceTo(target.position);
-      if (distance < nearestDistance) {
-        nearest = target;
-        nearestDistance = distance;
-      }
-    }
+    const street = buildStreet(state.level);
+    scene.add(street.group);
+    levelGroup = street.group;
+    state.street = street;
+    state.phase = "street";
 
-    if (nearest) {
-      nearest.collected = true;
-      nearest.object.visible = false;
-      state.taken += 1;
+    scene.fog = new THREE.FogExp2(0x0a1220, 0.012);
+    scene.background = new THREE.Color(0x070b14);
 
-      if (nearest.kind === "switch" && nearest.lamp) {
-        nearest.lamp.light.intensity = 0;
-        nearest.lamp.material.color.setHex(0x2a2a2a);
-        setHint(`Şalter indi. ${state.taken}/${state.total} — ışık söndü.`);
-      } else if (nearest.kind === "key") {
-        setHint("Anahtar sende. Koridorun sonundaki kapıya git.");
-      } else if (state.taken >= state.total) {
-        setHint("Hepsi tamam. Koridorun sonundaki kapıya git.");
-      } else {
-        setHint(`${state.config.mission.label}: ${state.taken}/${state.total}`);
-      }
+    camera.position.set(street.spawn.x, EYE_HEIGHT, street.spawn.z);
+    state.yaw = 0;
+    state.pitch = 0;
+    camera.rotation.set(0, 0, 0, "YXZ");
 
-      updateHud();
-      setPrompt(null);
+    writeProgress(1);
+    ui.levelLabel.textContent = "DIŞARIDASIN";
+    ui.objectiveStatus.textContent = `${TOTAL_LEVELS} / ${TOTAL_LEVELS} AŞAMA`;
+    ui.objectiveStatus.classList.add("yh-complete");
+    ui.streetNote.classList.remove("yh-hidden");
+    ui.hud.classList.remove("yh-hidden");
+    ui.stamina.classList.add("yh-hidden");
+    if (document.pointerLockElement) document.exitPointerLock();
+  };
 
-      if (state.taken >= state.total && exitDoor) {
-        (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5;
-      }
+  /** Eşikten geçince: sonraki aşama (ya da sokak). */
+  const advanceStage = () => {
+    if (state.phase === "street") return;
+
+    if (state.level >= TOTAL_LEVELS) {
+      enterStreet();
       return;
     }
 
-    const doorDistance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
-    if (doorDistance < INTERACT_DISTANCE && !state.doorOpen) {
-      if (state.taken < state.total) {
-        const remaining = state.total - state.taken;
-        setHint(`Kapı kilitli. ${state.config.mission.label}: ${remaining} tane daha.`);
-        return;
-      }
-      completeLevel();
+    state.running = false;
+    ui.fade.classList.add("yh-fade-on");
+
+    window.setTimeout(() => {
+      buildLevel(state.level + 1);
+      writeProgress(state.level + 1);
+      stamina.value = 1;
+      stamina.exhausted = false;
+      state.running = true;
+      ui.fade.classList.remove("yh-fade-on");
+    }, 420);
+  };
+
+  // --- Etkileşim -------------------------------------------------------
+  const collectTarget = (target: GameTarget) => {
+    target.collected = true;
+    target.object.visible = false;
+    state.taken += 1;
+
+    if (target.kind === "switch" && target.lamp) {
+      target.lamp.light.intensity = 0;
+      target.lamp.material.color.setHex(0x2a2a2a);
+      setHint(`Şalter indi. ${state.taken}/${state.total} — ışık söndü.`);
+    } else if (target.kind === "key") {
+      setHint("Anahtar sende. Koridorun sonundaki kapıya git.");
+    } else if (state.taken >= state.total) {
+      setHint("Hepsi tamam. Koridorun sonundaki kapıya git.");
+    } else {
+      setHint(`${state.config.mission.label}: ${state.taken}/${state.total}`);
     }
+
+    updateHud();
+    setPrompt(null);
+
+    if (state.taken >= state.total && exitDoor) {
+      (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5;
+    }
+  };
+
+  /** E tek başına: yalnızca kapı için. */
+  const tryDoor = () => {
+    if (!state.running || state.phase !== "stage" || state.doorOpen) return;
+    if (state.taken < state.total) return;
+
+    const distance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
+    if (distance <= DOOR_DISTANCE) openExit();
   };
 
   // --- Girdi -----------------------------------------------------------
@@ -786,10 +849,19 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!state.running) return;
     keys.add(event.code);
-    if (event.code === "KeyE") interact();
+    if (event.code === "KeyE") {
+      state.interactHeld = true;
+      tryDoor();
+    }
   };
 
-  const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code);
+  const onKeyUp = (event: KeyboardEvent) => {
+    keys.delete(event.code);
+    if (event.code === "KeyE") {
+      state.interactHeld = false;
+      state.holdProgress = 0;
+    }
+  };
 
   const onMouseMove = (event: MouseEvent) => {
     if (state.mode !== "desktop" || !state.running) return;
@@ -800,7 +872,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   };
 
   const onPointerLockChange = () => {
-    if (state.mode !== "desktop" || state.won) return;
+    if (state.mode !== "desktop") return;
     const locked = document.pointerLockElement === gl.domElement;
     ui.pause.classList.toggle("yh-hidden", locked || !state.running);
     if (!locked) keys.clear();
@@ -890,12 +962,34 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   // --- Bağlama ---------------------------------------------------------
   ui.startDesktop.addEventListener("click", () => start("desktop"));
   ui.startMobile.addEventListener("click", () => start("mobile"));
-  ui.interactBtn.addEventListener("click", interact);
+  const holdOn = () => {
+    state.interactHeld = true;
+    tryDoor();
+  };
+  const holdOff = () => {
+    state.interactHeld = false;
+    state.holdProgress = 0;
+  };
+
+  ui.interactBtn.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    holdOn();
+  });
+  ui.interactBtn.addEventListener("pointerup", holdOff);
+  ui.interactBtn.addEventListener("pointercancel", holdOff);
+  ui.interactBtn.addEventListener("pointerleave", holdOff);
+
   ui.pause.addEventListener("click", () => gl.domElement.requestPointerLock?.());
   gl.domElement.addEventListener("click", onCanvasClick);
 
-  ui.winButton.addEventListener("click", () => {
-    goToLevel(state.level >= TOTAL_LEVELS ? 1 : state.level + 1);
+  ui.restart.addEventListener("click", () => {
+    state.phase = "stage";
+    state.street = null;
+    scene.background = new THREE.Color(0x04050a);
+    ui.streetNote.classList.add("yh-hidden");
+    ui.objectiveStatus.classList.remove("yh-complete");
+    scene.fog = new THREE.FogExp2(0x04050a, 0.04);
+    goToLevel(1);
   });
 
   document.addEventListener("keydown", onKeyDown);
@@ -963,11 +1057,22 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
           const step = speed * delta;
 
           // Eksen eksen ilerle: duvara çarpınca kayarak devam et.
+          const walkable = (x: number, z: number) => {
+            // Açık kapı: koridorun ucundan dışarı adım atılabilir.
+            if (state.doorOpen && isExitPassage(state.config, x, z)) return true;
+            if (state.phase === "street") {
+              const bounds = state.street?.bounds;
+              if (!bounds) return false;
+              return x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
+            }
+            return isWalkable(state.config, x, z);
+          };
+
           const nextX = camera.position.x + movement.x * step;
-          if (isWalkable(state.config, nextX, camera.position.z)) camera.position.x = nextX;
+          if (walkable(nextX, camera.position.z)) camera.position.x = nextX;
 
           const nextZ = camera.position.z + movement.z * step;
-          if (isWalkable(state.config, camera.position.x, nextZ)) camera.position.z = nextZ;
+          if (walkable(camera.position.x, nextZ)) camera.position.z = nextZ;
 
           state.walkTime += delta * speed;
         }
@@ -976,26 +1081,59 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       camera.position.y = EYE_HEIGHT + (moving ? Math.sin(state.walkTime * 4.5) * 0.03 : 0);
       camera.rotation.set(state.pitch, state.yaw, 0, "YXZ");
 
-      // Yakındaki hedef / kapı
+      // --- Etkileşim: aynı bölgede + yakın olmalı -----------------
+      const region = playerRegion(state.config, camera.position);
+
       let nearTarget: GameTarget | null = null;
-      let nearestDistance = INTERACT_DISTANCE;
-      for (const target of targets) {
-        if (target.collected) continue;
-        const distance = camera.position.distanceTo(target.position);
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearTarget = target;
+      if (state.phase === "stage") {
+        let nearestDistance = Infinity;
+        for (const target of targets) {
+          if (target.collected) continue;
+          if (!canInteract(camera.position, region, target)) continue;
+          const distance = Math.hypot(
+            camera.position.x - target.position.x,
+            camera.position.z - target.position.z,
+          );
+          if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearTarget = target;
+          }
         }
       }
 
+      // Basılı tutarak "ara": bırakınca sıfırlanır.
+      if (nearTarget && state.interactHeld) {
+        if (state.holdTarget !== nearTarget) {
+          state.holdTarget = nearTarget;
+          state.holdProgress = 0;
+        }
+        state.holdProgress = Math.min(1, state.holdProgress + delta / SEARCH_SECONDS);
+        if (state.holdProgress >= 1) {
+          collectTarget(nearTarget);
+          state.holdTarget = null;
+          state.holdProgress = 0;
+          nearTarget = null;
+        }
+      } else {
+        state.holdTarget = null;
+        state.holdProgress = 0;
+      }
+
+      ui.progressFill.style.width = `${Math.round(state.holdProgress * 100)}%`;
+      ui.progress.hidden = state.holdProgress <= 0;
+
       const doorDistance = Math.hypot(camera.position.x, camera.position.z - state.exitZ);
-      const nearDoor = doorDistance < INTERACT_DISTANCE;
+      const nearDoor = state.phase === "stage" && doorDistance < DOOR_DISTANCE;
 
       const actionLabel = (() => {
         if (nearTarget) {
-          if (nearTarget.kind === "switch") return "Şalteri indir";
-          if (nearTarget.kind === "key") return "Anahtarı al";
-          return "Dosyayı al";
+          const verb =
+            nearTarget.kind === "switch"
+              ? "Şalteri indir"
+              : nearTarget.kind === "key"
+                ? "Anahtarı al"
+                : "Dosyayı ara";
+          return state.holdProgress > 0 ? `${verb}…` : verb;
         }
         if (nearDoor) {
           if (state.taken >= state.total) return "Kapıyı aç";
@@ -1008,6 +1146,11 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
         setPrompt(state.mode === "mobile" ? actionLabel : `E — ${actionLabel}`);
       } else {
         setPrompt(null);
+      }
+
+      // Açık kapıdan geçince aşama ilerler (kazanma ekranı yok).
+      if (state.phase === "stage" && state.doorOpen && camera.position.z < state.exitZ - 0.3) {
+        advanceStage();
       }
     }
 
@@ -1162,14 +1305,23 @@ function injectStyles() {
 .yh-pause { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center;
   background: rgba(4,5,10,0.7); color: #dbe2f0; font-size: 1.15rem; cursor: pointer; }
 
-.yh-win { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 1.4rem; text-align: center; padding: 2rem;
-  background: radial-gradient(circle at center, rgba(30, 60, 40, 0.9), rgba(4,5,10,0.98)); }
-.yh-win h2 { margin: 0; font-size: clamp(1.8rem, 6vw, 3.2rem); letter-spacing: 0.18em; color: #7dffb0; }
-.yh-win p { margin: 0; color: #b6c2d6; max-width: 30rem; }
-.yh-win button { padding: 0.9rem 2rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.25);
-  background: rgba(255,255,255,0.08); color: inherit; font: inherit; font-size: 1rem; cursor: pointer; }
-.yh-win button:hover { background: rgba(255,255,255,0.16); }
+.yh-progress { position: absolute; left: 50%; bottom: 7.2rem; transform: translateX(-50%); z-index: 20;
+  width: 180px; height: 6px; border-radius: 999px; overflow: hidden; pointer-events: none;
+  background: rgba(8,10,16,0.8); border: 1px solid rgba(255,255,255,0.25); }
+.yh-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #ffd166, #ffe9a8); }
+
+.yh-street-note { position: absolute; right: 1.25rem; bottom: 1.4rem; z-index: 22;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 0.6rem; text-align: right; }
+.yh-street-note p { margin: 0; color: #cfd8ea; font-size: 0.92rem; letter-spacing: 0.04em;
+  text-shadow: 0 2px 12px rgba(0,0,0,0.9); }
+.yh-street-note button { padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.28); background: rgba(18,24,36,0.85); color: inherit;
+  font: inherit; font-size: 0.82rem; }
+.yh-street-note button:hover { background: rgba(38,48,68,0.9); }
+
+.yh-fade { position: absolute; inset: 0; z-index: 45; background: #04050a; opacity: 0;
+  pointer-events: none; transition: opacity 0.38s ease; }
+.yh-fade.yh-fade-on { opacity: 1; }
 
 .yh-touch { position: absolute; inset: 0; z-index: 15; touch-action: none; }
 .yh-touch::after { content: "Bakmak için sağ tarafı sürükle · koşmak için joystick'i sonuna kadar it";
@@ -1228,15 +1380,17 @@ function buildUi(mount: HTMLElement): UiRefs {
     </div>
 
     <div class="yh-prompt" hidden></div>
+    <div class="yh-progress" hidden><div class="yh-progress-fill" style="width: 0%"></div></div>
     <p class="yh-hint" hidden></p>
 
     <div class="yh-pause yh-hidden">Devam etmek için tıkla</div>
 
-    <div class="yh-win yh-hidden">
-      <h2>AŞAMA BİTTİ</h2>
-      <p></p>
-      <button type="button" class="yh-win-restart">Sonraki aşama</button>
+    <div class="yh-street-note yh-hidden">
+      <p>Dışarıdasın. Sokak senin.</p>
+      <button type="button" class="yh-restart">Baştan oyna</button>
     </div>
+
+    <div class="yh-fade"></div>
 
     <div class="yh-touch yh-hidden">
       <div class="yh-look"></div>
@@ -1266,12 +1420,13 @@ function buildUi(mount: HTMLElement): UiRefs {
     stamina: need(".yh-stamina"),
     staminaFill: need(".yh-stamina-fill"),
     prompt: need(".yh-prompt"),
+    progress: need(".yh-progress"),
+    progressFill: need(".yh-progress-fill"),
     hint: need(".yh-hint"),
     pause: need(".yh-pause"),
-    win: need(".yh-win"),
-    winTitle: need(".yh-win h2"),
-    winText: need(".yh-win p"),
-    winButton: need(".yh-win-restart"),
+    fade: need(".yh-fade"),
+    streetNote: need(".yh-street-note"),
+    restart: need(".yh-restart"),
     touch: need(".yh-touch"),
     stick: need(".yh-stick"),
     stickKnob: need(".yh-stick-knob"),

@@ -92,3 +92,40 @@ export function canReach(
 
   return false;
 }
+
+/**
+ * Oyuncunun hangi bölgede olduğu: koridor ya da belirli bir oda.
+ *
+ * Etkileşim bu bölgeye bakılarak sınırlanır: duvarın arkasındaki bir hedefe
+ * koridordan uzanılamaz. Duvar tam olarak `|x| = halfWidth` çizgisindedir.
+ */
+export type RegionId = string;
+
+export function regionAt(level: LevelConfig, x: number, z: number): RegionId | null {
+  const { halfWidth, minZ, maxZ } = level;
+  const localX = Math.abs(x);
+
+  if (localX <= halfWidth + 0.02) {
+    if (z < minZ - 0.05 || z > maxZ + 0.05) return null;
+    return "corridor";
+  }
+
+  for (const room of level.rooms) {
+    if (Math.sign(x) !== room.side) continue;
+    if (localX > halfWidth + room.width + 0.05) continue;
+    if (Math.abs(z - room.z) > room.depth / 2 + 0.05) continue;
+    return `room-${room.id}`;
+  }
+
+  return null;
+}
+
+/**
+ * Açık kapıdan dışarı adım atılabiliyor mu?
+ *
+ * Kapı açılmadan koridorun ucu duvardır; açıldıktan sonra kapı boşluğunun
+ * hizasında birkaç metre ileri yürünebilir (aşama geçişi burada tetiklenir).
+ */
+export function isExitPassage(level: LevelConfig, x: number, z: number): boolean {
+  return Math.abs(x) <= 0.85 && z <= level.minZ + 0.6 && z >= level.minZ - 2.2;
+}

@@ -3,7 +3,7 @@ import * as THREE from "three";
 
 import { buildFurniture } from "./furniture";
 import { TOTAL_LEVELS, makeLevel } from "./levels";
-import { canReach, isWalkable } from "./nav";
+import { canReach, isExitPassage, isWalkable } from "./nav";
 import { switchStandPoint } from "./targets";
 
 const ALL = Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1);
@@ -102,5 +102,26 @@ describe("yürünebilirlik", () => {
 
     expect(meshes).toBeGreaterThan(20);
     expect(anchors.length).toBeGreaterThan(0);
+  });
+});
+
+describe("çıkış geçidi", () => {
+  it("kapı boşluğu koridorun ucunu açar", () => {
+    const level = makeLevel(1);
+    expect(isExitPassage(level, 0, level.minZ - 0.4)).toBe(true);
+    expect(isExitPassage(level, 0, level.minZ + 0.3)).toBe(true);
+    // Kapı hizasının dışı geçilemez
+    expect(isExitPassage(level, 2, level.minZ - 0.4)).toBe(false);
+    expect(isExitPassage(level, 0, level.minZ - 5)).toBe(false);
+  });
+
+  it("aşama geçiş eşiği ulaşılabilir bir noktada", () => {
+    for (const index of [1, 10, 25, 50]) {
+      const level = makeLevel(index);
+      const threshold = level.exitZ - 0.3;
+      expect(isExitPassage(level, 0, threshold)).toBe(true);
+      // Koridorun normal yürüyüş alanı buraya kadar uzanmıyor; kapı gerekiyor.
+      expect(isWalkable(level, 0, threshold)).toBe(false);
+    }
   });
 });
