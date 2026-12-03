@@ -8,7 +8,7 @@ const ALL = Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1);
 describe("görevler", () => {
   it("dört farklı görev tipi de oyunda var", () => {
     const kinds = new Set(ALL.map((index) => missionFor(index).kind));
-    expect(kinds).toEqual(new Set(["files", "key", "switches", "mixed"]));
+    expect(kinds).toEqual(new Set(["files", "key", "switches", "sneak"]));
   });
 
   it("ardışık aşamaların görevi asla aynı değil", () => {
@@ -17,10 +17,10 @@ describe("görevler", () => {
     }
   });
 
-  it("her görevde en az bir hedef var", () => {
+  it("sessiz görev dışında her görevde en az bir hedef var", () => {
     for (const index of ALL) {
       const mission = missionFor(index);
-      expect(mission.count).toBeGreaterThanOrEqual(1);
+      if (mission.kind !== "sneak") expect(mission.count).toBeGreaterThanOrEqual(1);
       expect(mission.label.length).toBeGreaterThan(0);
       expect(mission.title.length).toBeGreaterThan(0);
     }
@@ -48,9 +48,9 @@ describe("görevler", () => {
       if (level.mission.kind === "switches") {
         expect(kinds.every((kind) => kind === "switch")).toBe(true);
       }
-      if (level.mission.kind === "mixed") {
-        expect(kinds).toContain("file");
-        expect(kinds).toContain("switch");
+      if (level.mission.kind === "sneak") {
+        expect(kinds).toEqual([]);
+        expect(level.totalTargets).toBe(0);
       }
     }
   });

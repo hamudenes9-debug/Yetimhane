@@ -130,6 +130,21 @@ describe("createGame", () => {
     game.dispose();
   });
 
+  it("şüphe barı vardır ve oyun başlayınca görünür", () => {
+    const mount = mountPoint();
+    const game = createGame({ mount, rendererFactory: makeFakeRenderer });
+
+    const suspicion = mount.querySelector<HTMLDivElement>(".yh-suspicion");
+    expect(suspicion).not.toBeNull();
+    expect(suspicion?.classList.contains("yh-hidden")).toBe(true);
+    expect(mount.querySelector<HTMLDivElement>(".yh-suspicion-fill")?.style.width).toBe("0%");
+
+    mount.querySelector<HTMLButtonElement>('[data-mode="desktop"]')?.click();
+    expect(suspicion?.classList.contains("yh-hidden")).toBe(false);
+
+    game.dispose();
+  });
+
   it("dispose her şeyi temizler", () => {
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
@@ -150,34 +165,34 @@ describe("createGame", () => {
 });
 
 describe("aşama sistemi", () => {
-  it("HUD'da 50 aşamadan birini gösterir", () => {
+  it("HUD'da 20 aşamadan birini gösterir", () => {
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-level")?.textContent).toMatch(/AŞAMA \d+ \/ 50/);
+    expect(mount.querySelector(".yh-level")?.textContent).toMatch(/AŞAMA \d+ \/ 20/);
 
     game.dispose();
   });
 
   it("ilerlemeyi localStorage'dan okur", () => {
-    window.localStorage.setItem("yetimhane:level", "27");
+    window.localStorage.setItem("yetimhane:level", "13");
 
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-level")?.textContent).toContain("AŞAMA 27 / 50");
+    expect(mount.querySelector(".yh-level")?.textContent).toContain("AŞAMA 13 / 20");
 
     game.dispose();
     window.localStorage.clear();
   });
 
-  it.each([1, 7, 25, 41, TOTAL_LEVELS])("aşama %i sahneye kurulur", (level) => {
+  it.each([1, 7, 12, 16, TOTAL_LEVELS])("aşama %i sahneye kurulur", (level) => {
     window.localStorage.setItem("yetimhane:level", String(level));
 
     const mount = mountPoint();
     const game = createGame({ mount, rendererFactory: makeFakeRenderer });
 
-    expect(mount.querySelector(".yh-level")?.textContent).toContain(`AŞAMA ${level} / 50`);
+    expect(mount.querySelector(".yh-level")?.textContent).toContain(`AŞAMA ${level} / 20`);
     expect(mount.querySelector("canvas")).not.toBeNull();
 
     game.dispose();

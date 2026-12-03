@@ -25,15 +25,17 @@ Aşağıdaki kareler, motorun kurduğu **gerçek sahneden** yazılım rasterleyi
 | **Sınıf**                      | **Öğretmenler odası**                    |
 | ![](docs/onizleme/sinif.png)   | ![](docs/onizleme/ogretmenler-odasi.png) |
 
-## Durum: v0.6.0 — duvardan etkileşim yok, finalde sokak
+## Durum: v0.7.0 — nöbetçi hoca, şüphe barı, 20 aşama
 
-Oyun **50 aşamadan** oluşuyor ve artık sadece bir koridor değil. Her aşamada:
+Oyun **20 aşamadan** oluşuyor. Koridorlar eski sürümün **iki katı**
+(26–37 m uzunluk, 8,4–9,8 m genişlik) ve her koridorda bir **nöbetçi hoca** var.
+Her aşamada:
 
 - koridorun uzunluğu, genişliği ve tavan yüksekliği,
 - **kaç oda** olduğu (2 → 6) ve **hangi tarafta** durdukları,
 - odaların tipi: **yatakhane**, **sınıf**, **öğretmenler odası**,
 - odaların boyutu, aydınlatma rengi ve sis yoğunluğu,
-- **kaç dosya** aradığın (1 → 4) ve başlangıç noktan (bazen bir odanın içinde)
+- **görevin** (dosya / anahtar / şalter / sessiz) ve başlangıç noktan (bazen bir odanın içinde)
 
 değişiyor. İlerlemen tarayıcıda saklanır; kaldığın aşamadan devam edersin.
 
@@ -180,6 +182,7 @@ npm run build:standalone
 │   │   ├── textures.ts           # prosedürel karo/sıva/halı dokuları
 │   │   ├── targets.ts            # hedeflerin (şalter vb.) konumu
 │   │   ├── interaction.ts        # "aynı bölgede + yakın" etkileşim kuralı
+│   │   ├── guard.ts              # nöbetçi: devriye, görüş konisi, şüphe
 │   │   ├── street.ts             # final sokağı (bina, lamba, ay, yıldızlar)
 │   │   └── nav.ts                # yürünebilirlik + BFS ile ulaşılabilirlik
 │   ├── components/
@@ -256,7 +259,7 @@ gh release create v0.2.0 --title "v0.2.0" --notes-file NOTES.md
 - [x] Odalar (yatakhane / sınıf / öğretmenler odası) ve dosya arama
 - [x] Kendi çizdiğimiz yatak — harici 3B model bağımlılığı kaldırıldı
 - [x] Ana menü ve PC/Mobil seçimi
-- [ ] Görevli/NPC devriye ve yakalanma
+- [x] Görevli/NPC devriye ve yakalanma (şüphe barı)
 - [ ] Ses tasarımı (ayak sesi, kapı gıcırtısı, ortam)
 - [x] Mobil dokunmatik kontrol
 - [ ] Bölüm yapısı ve ana menü

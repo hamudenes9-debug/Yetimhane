@@ -1,14 +1,14 @@
 /**
- * 50 aşamanın tanımı.
+ * 20 aşamanın tanımı.
  *
- * Her aşama: bir koridor + koridora açılan odalar (yatakhane, sınıf,
+ * Her aşama: iki kat büyük bir koridor + odalar (yatakhane, sınıf,
  * öğretmenler odası). Odalarda aranacak hedefler var; hedefin türü aşamanın
  * görevine göre değişir (dosya / anahtar / şalter). Hepsi deterministik:
  * aynı aşama numarası her zaman aynı binayı üretir.
  */
 import { type Mission, missionFor } from "./missions";
 
-export const TOTAL_LEVELS = 50;
+export const TOTAL_LEVELS = 20;
 
 export type RoomType = "dorm" | "class" | "staff";
 
@@ -89,13 +89,14 @@ const TYPE_CYCLE: RoomType[] = ["class", "dorm", "staff", "class", "dorm"];
 export function makeLevel(index: number): LevelConfig {
   const i = Math.min(Math.max(index, 1), TOTAL_LEVELS) - 1;
 
-  const length = Math.round((13 + (i % 10) * 1.15 + Math.floor(i / 10) * 1.6) * 10) / 10;
-  const halfWidth = Math.round((2.1 + (i % 4) * 0.12) * 100) / 100;
+  // Koridorlar eski sürümün iki katı: 26–37 m uzunluk, 8,4–9,8 m genişlik.
+  const length = Math.round(2 * (13 + (i % 10) * 1.15) * 10) / 10;
+  const halfWidth = Math.round(2 * (2.1 + (i % 4) * 0.12) * 100) / 100;
   const height = Math.round((3.0 + (i % 3) * 0.12) * 100) / 100;
   const minZ = MAX_Z - length;
 
   // Oda sayısı aşamayla birlikte artar: 2 → 6
-  const roomCount = Math.min(6, 2 + Math.floor(i / 9));
+  const roomCount = Math.min(5, 2 + Math.floor(i / 5));
 
   const rooms: RoomConfig[] = [];
   const slot = length / (roomCount + 1);
@@ -105,7 +106,7 @@ export function makeLevel(index: number): LevelConfig {
     const z = MAX_Z - slot * (r + 1);
     const type = TYPE_CYCLE[(i + r) % TYPE_CYCLE.length] ?? "class";
 
-    const depth = Math.max(3.6, Math.min(5.2, slot - 1.2));
+    const depth = Math.max(3.8, Math.min(5.6, slot - 1.5));
     const width = type === "class" ? 6.4 : type === "staff" ? 5.4 : 5.0;
 
     rooms.push({
@@ -133,10 +134,9 @@ export function makeLevel(index: number): LevelConfig {
 
   // Hedefleri odalara dağıt. Her odaya en fazla bir hedef türü düşer,
   // böylece aynı odada iki farklı görev karışmaz.
-  const files = mission.kind === "files" ? mission.count : mission.kind === "mixed" ? 1 : 0;
+  const files = mission.kind === "files" ? mission.count : 0;
   const keys = mission.kind === "key" ? 1 : 0;
-  const switches =
-    mission.kind === "switches" ? mission.count : mission.kind === "mixed" ? mission.count - 1 : 0;
+  const switches = mission.kind === "switches" ? mission.count : 0;
 
   for (let n = 0; n < files; n++) addTarget(i + n, "file");
   for (let n = 0; n < keys; n++) addTarget(i + n, "key");
@@ -148,7 +148,7 @@ export function makeLevel(index: number): LevelConfig {
   );
 
   // Bazen odada, bazen koridorda başla.
-  const spawnInRoom = i % 4 === 2 && rooms.length > 0 ? rooms[0] : null;
+  const spawnInRoom = i % 3 === 1 && rooms.length > 0 ? rooms[0] : null;
   const spawn = spawnInRoom
     ? {
         x: spawnInRoom.side * (halfWidth + spawnInRoom.width * 0.45),
@@ -169,7 +169,7 @@ export function makeLevel(index: number): LevelConfig {
     totalTargets,
     // İlk aşamalar sıcak, sonrakiler soğuk ve karanlık.
     lampColor: i < 20 ? 0xffc98a : i < 35 ? 0xffdcc0 : 0xa8c4ff,
-    fogDensity: Math.round((0.032 + i * 0.0004) * 10000) / 10000,
+    fogDensity: Math.round((0.022 + i * 0.0006) * 10000) / 10000,
     spawn,
     subtitle: SUBTITLES[i % SUBTITLES.length] ?? "",
   };

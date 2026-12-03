@@ -1,16 +1,21 @@
 /**
  * Aşama görevleri.
  *
- * "Hep aynı görev" olmasın diye dört farklı görev tipi var. Döngü her adımda
- * tipi değiştirir; ayrıca oda/koridor düzeni de aşamaya göre değiştiği için
- * iki aşama üst üste aynı hissettirmez.
+ * Dört görev var ve mekanikleri gerçekten farklı:
+ *
+ * - **Dosya**: odalarda eşya topla (basılı tutarak ara)
+ * - **Şalter**: elektriği kes (ışıklar söner → nöbetçi daha az görür)
+ * - **Anahtar**: tek bir anahtar bul
+ * - **Sessiz**: hiçbir şey toplamadan, nöbetçiye yakalanmadan kapıdan geç
+ *
+ * Döngü her adımda tipi değiştirir; ardışık iki aşama asla aynı görevi vermez.
  */
 
-export type MissionKind = "files" | "key" | "switches" | "mixed";
+export type MissionKind = "files" | "key" | "switches" | "sneak";
 
 export interface Mission {
   kind: MissionKind;
-  /** Toplanması gereken toplam hedef sayısı. */
+  /** Toplanması gereken hedef sayısı (Sessiz görevinde 0). */
   count: number;
   /** HUD'da görünen kısa etiket. */
   label: string;
@@ -20,13 +25,15 @@ export interface Mission {
   hint: string;
 }
 
+export const TOTAL_MISSIONS = 4;
+
 /** Sıra önemli: ardışık aşamalar farklı görev tipi alsın. */
-const CYCLE: MissionKind[] = ["files", "switches", "key", "mixed"];
+const CYCLE: MissionKind[] = ["files", "switches", "key", "sneak"];
 
 /** Bu aşamada kaç oda var? `levels.ts` ile aynı kural. */
 function roomCountFor(index: number): number {
   const i = Math.max(0, index - 1);
-  return Math.min(6, 2 + Math.floor(i / 9));
+  return Math.min(5, 2 + Math.floor(i / 5));
 }
 
 /**
@@ -35,7 +42,7 @@ function roomCountFor(index: number): number {
  * @param index 1 tabanlı aşama numarası.
  */
 export function missionFor(index: number): Mission {
-  const i = Math.max(0, Math.min(index, 50) - 1);
+  const i = Math.max(0, Math.min(index, 20) - 1);
   const kind = CYCLE[i % CYCLE.length] ?? "files";
   const rooms = roomCountFor(index);
 
@@ -46,32 +53,30 @@ export function missionFor(index: number): Mission {
         count: 1,
         label: "ANAHTAR",
         title: "Anahtarı bul",
-        hint: "Odalardan birinde saklı bir demir anahtar var. Onu bulmadan kapı açılmaz.",
+        hint: "Odalardan birinde saklı demir anahtar var. Nöbetçiye yakalanmadan bul.",
       };
     }
     case "switches": {
-      const count = Math.min(4, rooms, 2 + Math.floor(i / 12));
+      const count = Math.min(4, rooms, 2 + Math.floor(i / 10));
       return {
         kind,
         count,
         label: "ŞALTER",
         title: "Elektriği kes",
-        hint: `${count} odadaki şalteri indir. Işıklar sönünce kapı açılır.`,
+        hint: `${count} odadaki şalteri indir. Işıklar sönünce nöbetçi seni daha zor görür.`,
       };
     }
-    case "mixed": {
-      const files = Math.min(2, 1 + Math.floor(i / 20));
-      const switches = Math.min(2, 1 + Math.floor(i / 26));
+    case "sneak": {
       return {
         kind,
-        count: files + switches,
-        label: "HEDEF",
-        title: "Dosya + şalter",
-        hint: "Önce dosyaları topla, sonra şalterleri indir.",
+        count: 0,
+        label: "SESSİZ",
+        title: "Görünmeden geç",
+        hint: "Toplanacak bir şey yok. Kapı açık — nöbetçiye yakalanmadan koridoru geç.",
       };
     }
     default: {
-      const count = Math.min(4, rooms, 1 + Math.floor(i / 13));
+      const count = Math.min(4, rooms, 1 + Math.floor(i / 7));
       return {
         kind: "files",
         count,
@@ -83,7 +88,7 @@ export function missionFor(index: number): Mission {
   }
 }
 
-/** İlerleme çubuğu için 0–1 arası tamamlanma oranı. */
+/** HUD/ilerleme için 0–1 arası tamamlanma oranı. */
 export function missionProgress(taken: number, total: number): number {
   if (total <= 0) return 1;
   return Math.min(1, Math.max(0, taken / total));

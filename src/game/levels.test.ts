@@ -5,8 +5,8 @@ import { TOTAL_LEVELS, levelTargetCount, makeLevel } from "./levels";
 const ALL = Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1);
 
 describe("aşama tanımları", () => {
-  it("50 aşama var", () => {
-    expect(TOTAL_LEVELS).toBe(50);
+  it("20 aşama var", () => {
+    expect(TOTAL_LEVELS).toBe(20);
   });
 
   it.each(ALL)("aşama %i tutarlı bir bina üretir", (index) => {
@@ -33,9 +33,9 @@ describe("aşama tanımları", () => {
       bySide.set(room.side, zs);
     }
 
-    // Hedefler: en az 1, oda sayısından fazla değil.
+    // Hedefler oda sayısını aşamaz ("Sessiz" görevinde hiç hedef yok).
     const targets = levelTargetCount(level);
-    expect(targets).toBeGreaterThanOrEqual(1);
+    expect(targets).toBeGreaterThanOrEqual(level.mission.kind === "sneak" ? 0 : 1);
     expect(targets).toBeLessThanOrEqual(level.rooms.length);
 
     const counted = level.rooms.reduce(
@@ -66,7 +66,7 @@ describe("aşama tanımları", () => {
         return `${level.length}|${level.rooms.length}|${level.halfWidth}|${level.mission.kind}`;
       }),
     );
-    expect(signatures.size).toBeGreaterThan(30);
+    expect(signatures.size).toBeGreaterThanOrEqual(15);
   });
 
   it("oda tipleri karışık gelir", () => {

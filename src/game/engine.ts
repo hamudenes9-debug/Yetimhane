@@ -4,13 +4,23 @@
  * Çatıdan bağımsız vanilla TypeScript. Hem Next.js uygulaması hem de tek
  * dosyalık HTML sürümü aynı motoru kullanır.
  *
- * 50 aşama: koridor + odalar (yatakhane / sınıf / öğretmenler odası).
+ * 20 aşama: koridor + odalar. Her koridorda bir nöbetçi hoca devriye gezer;
+ * görülürsen şüphe barı dolar, dolunca yakalanırsın.
  * Görev aşamaya göre değişir: dosya topla, anahtar bul, şalterleri indir.
  * Koşmak sınırlı: dayanıklılık barı boşalınca durmak zorundasın.
  */
 import * as THREE from "three";
 
 import { buildFurniture } from "./furniture";
+import {
+  buildGuardMesh,
+  createGuardState,
+  guardSeesPlayer,
+  patrolFor,
+  stepGuard,
+  stepSuspicion,
+  type GuardState,
+} from "./guard";
 import { ROOM_LABELS, TOTAL_LEVELS, type TargetKind, makeLevel } from "./levels";
 import { canInteract, playerRegion } from "./interaction";
 import { isExitPassage, isWalkable } from "./nav";
@@ -54,6 +64,8 @@ interface UiRefs {
   objectiveStatus: HTMLSpanElement;
   stamina: HTMLDivElement;
   staminaFill: HTMLDivElement;
+  suspicion: HTMLDivElement;
+  suspicionFill: HTMLDivElement;
   prompt: HTMLDivElement;
   progress: HTMLDivElement;
   progressFill: HTMLDivElement;
@@ -143,6 +155,12 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     /** "stage" = aşama oynanıyor, "street" = final sokağı. */
     phase: "stage" as "stage" | "street",
     street: null as StreetScene | null,
+    suspicion: 0,
+    seen: false,
+    /** Aşama başında kısa bir nefes payı: nöbetçi hemen şüphelenmesin. */
+    graceUntil: 0,
+    guard: null as GuardState | null,
+    guardMesh: null as THREE.Group | null,
     interactHeld: false,
     holdProgress: 0,
     holdTarget: null as GameTarget | null,
@@ -166,6 +184,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   let lastPrompt: string | null = null;
   let lastHint: string | null = null;
   let lastStaminaPercent = -1;
+  let lastSuspicionPercent = -1;
 
   // --- İlerleme -------------------------------------------------------
   const readProgress = (): number => {
@@ -203,9 +222,22 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
   };
 
   const updateHud = () => {
+    const { mission } = state.config;
     ui.levelLabel.textContent = `AŞAMA ${state.level} / ${TOTAL_LEVELS}`;
-    ui.objectiveStatus.textContent = `${state.config.mission.label} ${state.taken} / ${state.total}`;
+    ui.objectiveStatus.textContent =
+      mission.kind === "sneak"
+        ? `${mission.label} — GEÇ`
+        : `${mission.label} ${state.taken} / ${state.total}`;
     ui.objectiveStatus.classList.toggle("yh-complete", state.taken >= state.total);
+  };
+
+  const updateSuspicion = (value: number) => {
+    const percent = Math.round(value * 100);
+    if (percent === lastSuspicionPercent) return;
+    lastSuspicionPercent = percent;
+    ui.suspicionFill.style.width = `${percent}%`;
+    ui.suspicion.classList.toggle("yh-suspicion-high", value >= 0.6);
+    ui.suspicion.classList.toggle("yh-suspicion-seen", value > 0.02);
   };
 
   const updateStamina = (value: number) => {
@@ -301,7 +333,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       Math.max(2, length / 1.4),
     );
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, length),
+      new THREE.PlaneGeometry(width, length, 6, 24),
       new THREE.MeshStandardMaterial({
         color: corridorFloorMap ? 0xffffff : 0x3a4152,
         map: corridorFloorMap,
@@ -315,7 +347,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     // Koridor halısı (yürüme yolu)
     const runnerMap = carpetTexture(0x4a2228, 9 + index, 1, Math.max(4, length / 2));
     const runner = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.5, length - 1.4),
+      new THREE.PlaneGeometry(1.5, length - 1.4, 2, 24),
       new THREE.MeshStandardMaterial({
         color: runnerMap ? 0xffffff : 0x4a2228,
         map: runnerMap,
@@ -326,7 +358,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     runner.position.set(0, 0.012, centerZ);
     group.add(runner);
 
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(width, length), ceilingMaterial);
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(width, length, 6, 24), ceilingMaterial);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(0, height, centerZ);
     group.add(ceiling);
@@ -475,7 +507,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
           ? tileTexture(0x4b5364, 0x2f3542, 2, 31 + index + room.id, 3, 3)
           : carpetTexture(room.type === "dorm" ? 0x3a2024 : 0x2a3229, 41 + room.id, 2, 2);
       const roomFloor = new THREE.Mesh(
-        new THREE.PlaneGeometry(room.width, room.depth),
+        new THREE.PlaneGeometry(room.width, room.depth, 5, 5),
         new THREE.MeshStandardMaterial({
           color: roomFloorMap ? 0xffffff : 0x424a5e,
           map: roomFloorMap,
@@ -487,7 +519,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       group.add(roomFloor);
 
       const roomCeiling = new THREE.Mesh(
-        new THREE.PlaneGeometry(room.width, room.depth),
+        new THREE.PlaneGeometry(room.width, room.depth, 5, 5),
         ceilingMaterial,
       );
       roomCeiling.rotation.x = Math.PI / 2;
@@ -573,6 +605,26 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     );
     sign.position.set(0, 2.6, config.exitZ + 0.07);
     group.add(sign);
+
+    // --- Nöbetçi hoca ------------------------------------------------
+    const guardState = createGuardState(config);
+    const guardMesh = buildGuardMesh();
+    guardMesh.position.set(guardState.x, 0, guardState.z);
+    guardMesh.rotation.y = guardState.yaw;
+    group.add(guardMesh);
+    state.guard = guardState;
+    state.guardMesh = guardMesh;
+    state.suspicion = 0;
+    state.seen = false;
+    state.graceUntil = performance.now() + 2500;
+    updateSuspicion(0);
+
+    // "Sessiz" görevinde kapı zaten açık; yapılacak tek şey görünmeden geçmek.
+    if (config.mission.kind === "sneak") {
+      state.doorOpen = true;
+      if (exitPivot) exitPivot.rotation.y = -Math.PI / 2.1;
+      if (exitDoor) (exitDoor.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.8;
+    }
 
     updateHud();
     updateStamina(stamina.value);
@@ -720,6 +772,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     ui.hud.classList.remove("yh-hidden");
     ui.touch.classList.toggle("yh-hidden", chosen !== "mobile");
     ui.stamina.classList.remove("yh-hidden");
+    ui.suspicion.classList.remove("yh-hidden");
     ui.pause.classList.add("yh-hidden");
     ui.stamina.classList.toggle("yh-stamina-mobile", chosen === "mobile");
     document.body.classList.add("yh-playing");
@@ -780,6 +833,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
     ui.streetNote.classList.remove("yh-hidden");
     ui.hud.classList.remove("yh-hidden");
     ui.stamina.classList.add("yh-hidden");
+    ui.suspicion.classList.add("yh-hidden");
     if (document.pointerLockElement) document.exitPointerLock();
   };
 
@@ -803,6 +857,24 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       state.running = true;
       ui.fade.classList.remove("yh-fade-on");
     }, 420);
+  };
+
+  /** Nöbetçi fark etti: aşama baştan. */
+  const caughtByGuard = () => {
+    if (!state.running) return;
+
+    state.running = false;
+    state.interactHeld = false;
+    ui.fade.classList.add("yh-fade-on");
+    setPrompt(null);
+    setHint("Nöbetçi seni gördü. Aşama baştan.");
+    updateSuspicion(1);
+
+    window.setTimeout(() => {
+      buildLevel(state.level);
+      state.running = true;
+      ui.fade.classList.remove("yh-fade-on");
+    }, 750);
   };
 
   // --- Etkileşim -------------------------------------------------------
@@ -1081,6 +1153,28 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
       camera.position.y = EYE_HEIGHT + (moving ? Math.sin(state.walkTime * 4.5) * 0.03 : 0);
       camera.rotation.set(state.pitch, state.yaw, 0, "YXZ");
 
+      // --- Nöbetçi hoca: devriye + görüş + şüphe -------------------
+      if (state.phase === "stage" && state.guard) {
+        stepGuard(state.guard, patrolFor(state.config), delta);
+
+        if (state.guardMesh) {
+          state.guardMesh.position.set(state.guard.x, 0, state.guard.z);
+          state.guardMesh.rotation.y = state.guard.yaw;
+        }
+
+        // Şalterler indikçe koridor kararır, nöbetçi daha az görür.
+        const offRatio = state.total > 0 ? state.taken / state.total : 0;
+        const visibility = state.config.mission.kind === "switches" ? 1 - 0.45 * offRatio : 1;
+
+        const inGrace = performance.now() < state.graceUntil;
+        state.seen =
+          !inGrace && guardSeesPlayer(state.guard, camera.position, state.config, visibility);
+        state.suspicion = stepSuspicion(state.suspicion, state.seen, delta);
+        updateSuspicion(state.suspicion);
+
+        if (state.suspicion >= 1) caughtByGuard();
+      }
+
       // --- Etkileşim: aynı bölgede + yakın olmalı -----------------
       const region = playerRegion(state.config, camera.position);
 
@@ -1136,6 +1230,7 @@ export function createGame({ mount, rendererFactory }: GameOptions): GameHandle 
           return state.holdProgress > 0 ? `${verb}…` : verb;
         }
         if (nearDoor) {
+          if (state.doorOpen) return "Geç";
           if (state.taken >= state.total) return "Kapıyı aç";
           return "Kapı kilitli";
         }
@@ -1295,6 +1390,17 @@ function injectStyles() {
 .yh-stamina-low .yh-stamina-fill { background: linear-gradient(90deg, #ff7a4d, #ff3b3b); }
 .yh-stamina-low .yh-stamina-label { color: #ffb3a0; }
 
+.yh-suspicion { position: absolute; top: 1.15rem; right: 1.25rem; z-index: 21; width: 172px;
+  pointer-events: none; text-align: right; }
+.yh-suspicion-label { display: block; font-size: 0.66rem; letter-spacing: 0.24em; color: #8e9ab2;
+  margin-bottom: 0.3rem; text-shadow: 0 2px 10px rgba(0,0,0,0.9); }
+.yh-suspicion-track { height: 8px; border-radius: 999px; overflow: hidden;
+  background: rgba(8,10,16,0.75); border: 1px solid rgba(255,255,255,0.2); }
+.yh-suspicion-fill { height: 100%; width: 0%; border-radius: 999px;
+  background: linear-gradient(90deg, #ffd166, #ff8a3d); transition: width 0.1s linear; }
+.yh-suspicion-high .yh-suspicion-fill { background: linear-gradient(90deg, #ff6b3d, #ff2d2d); }
+.yh-suspicion-seen .yh-suspicion-label { color: #ffb3a0; }
+
 .yh-prompt { position: absolute; left: 50%; bottom: 8.5rem; transform: translateX(-50%); z-index: 20;
   padding: 0.45rem 1rem; border-radius: 8px; background: rgba(8,10,16,0.82);
   border: 1px solid rgba(255,255,255,0.22); font-size: 0.95rem; pointer-events: none; white-space: nowrap; }
@@ -1364,19 +1470,24 @@ function buildUi(mount: HTMLElement): UiRefs {
         </button>
       </div>
       <p class="yh-menu-note">
-        Seçim yaptığında oyun tam ekran açılır. 50 aşama; görev her aşamada değişir.
+        Seçim yaptığında oyun tam ekran açılır. 20 aşama, 4 farklı görev, her koridorda bir nöbetçi.
       </p>
     </div>
 
     <div class="yh-hud yh-hidden">
       <p class="yh-hud-title">YETİMHANE</p>
-      <span class="yh-level">AŞAMA 1 / 50</span>
+      <span class="yh-level">AŞAMA 1 / 20</span>
       <span class="yh-objective"></span>
     </div>
 
     <div class="yh-stamina yh-hidden">
       <span class="yh-stamina-label">KOŞMA</span>
       <div class="yh-stamina-track"><div class="yh-stamina-fill"></div></div>
+    </div>
+
+    <div class="yh-suspicion yh-hidden">
+      <span class="yh-suspicion-label">ŞÜPHE</span>
+      <div class="yh-suspicion-track"><div class="yh-suspicion-fill" style="width: 0%"></div></div>
     </div>
 
     <div class="yh-prompt" hidden></div>
@@ -1419,6 +1530,8 @@ function buildUi(mount: HTMLElement): UiRefs {
     objectiveStatus: need(".yh-objective"),
     stamina: need(".yh-stamina"),
     staminaFill: need(".yh-stamina-fill"),
+    suspicion: need(".yh-suspicion"),
+    suspicionFill: need(".yh-suspicion-fill"),
     prompt: need(".yh-prompt"),
     progress: need(".yh-progress"),
     progressFill: need(".yh-progress-fill"),
