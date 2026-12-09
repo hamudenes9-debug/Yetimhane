@@ -160,6 +160,10 @@ body:not(.mobOn) #mobileControls{display:none!important}
 .mmItem button:disabled{opacity:.55;cursor:not-allowed}
 .mmItem.skin{border-color:#6a5a2e}
 .mmHint{font-size:13px;color:#93a3b3;margin-top:16px;line-height:1.5}
+.mmCode{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+.mmCode input{font:600 17px Rajdhani,sans-serif;padding:9px 12px;background:#0d131a;color:#f3ead6;border:1px solid #536273;border-radius:4px;width:210px;max-width:60vw}
+.mmCode button{margin:0;padding:9px 18px;font-size:17px;background:#f2b441;color:#1a1409;border:0;border-radius:4px;font-weight:700;cursor:pointer}
+.mmItem .price.spec{color:#ff9f6a}
 /* Market yalnızca ana menüde: oyun içinde market tuşu yok. */
 #mobileControls .act[data-action=market]{display:none!important}
 @media (max-width:700px){
@@ -182,7 +186,7 @@ body:not(.mobOn) #mobileControls{display:none!important}
 <div id="kills">Elenen: <span id="kn">0</span></div>
 <div id="tip">WASD hareket · Shift koş · Boşluk zıpla · E silah seçimi · 1-6 hızlı silah · M harita · R şarjör · Sağ tık: dürbün</div></div>
 <div id="menu" class="ov on"><h1 id="mt">OSM GO</h1><p id="ms">Sade haritada hayatta kalma mücadelesi.</p>
-<p>WASD hareket · Shift koş · Boşluk zıpla · Sol tık ateş · R şarjör · E silah seçimi · 1-6 hızlı silah · M harita · ESC menü</p><div class="menuActions" id="mainActions"><button id="soloBtn">HERKES TEK</button><button id="menuMarketBtn">MARKET</button><button id="onlineBtn" class="secondary">ÇEVRİM İÇİ</button><div class="mobRow"><button id="mobileToggle" type="button" class="secondary" data-mobtoggle="1">MOBİL KONTROL: KAPALI</button></div></div><div id="menuSkinsPanel"><h3>ÇİZİMLER</h3><div id="menuSkins"></div><p class="msHint">Çizimler yalnızca görünümü değiştirir; silahlar bedavadır.</p></div><button id="go" style="display:none">Devam et</button><button id="mainMenuBtn" class="secondary" style="display:none">Ana menü</button><button id="retryBtn" class="secondary" style="display:none">YENİDEN DENE</button><div class="codebox"><input id="code2" class="codeIn" placeholder="Kod gir" autocomplete="off"><button class="sm" id="cb2">Kullan</button></div><p style="font-size:13px;opacity:.6;margin-top:22px">Silah modelleri: Rifles – LeyamaTk (Sketchfab, CC BY 4.0)</p></div>
+<p>WASD hareket · Shift koş · Boşluk zıpla · Sol tık ateş · R şarjör · E silah seçimi · 1-6 hızlı silah · M harita · ESC menü</p><div class="menuActions" id="mainActions"><button id="soloBtn">HERKES TEK</button><button id="menuMarketBtn">MARKET</button><button id="onlineBtn" class="secondary">ÇEVRİM İÇİ</button><div class="mobRow"><button id="mobileToggle" type="button" class="secondary" data-mobtoggle="1">MOBİL KONTROL: KAPALI</button></div></div><p style="font-size:13px;color:#aeb7c2;margin-top:10px">Özel bıçak <b id="menuKnife">Kerambit</b> her zaman elinde (6 tuşu) · çizimi markette</p><div id="menuSkinsPanel"><h3>ÇİZİMLER</h3><div id="menuSkins"></div><p class="msHint">Çizimler yalnızca görünümü değiştirir; silahlar bedavadır.</p></div><button id="go" style="display:none">Devam et</button><button id="mainMenuBtn" class="secondary" style="display:none">Ana menü</button><button id="retryBtn" class="secondary" style="display:none">YENİDEN DENE</button><div class="codebox"><input id="code2" class="codeIn" placeholder="Kod gir" autocomplete="off"><button class="sm" id="cb2">Kullan</button></div><p style="font-size:13px;opacity:.6;margin-top:22px">Silah modelleri: Rifles – LeyamaTk (Sketchfab, CC BY 4.0)</p></div>
 <div id="mapsel" class="ov"><h1>Harita seç</h1><p>Bir harita seç. Devam etmek için M.</p><div class="row" id="maprow"></div></div>
 <div id="inv" class="ov"><h1>Envanter</h1><p>Silahını seç. 1-6 tuşlarıyla hızlıca değiştirebilirsin. Devam etmek için E.</p><div class="row" id="row"></div>
 <div class="codebox"><input id="code1" class="codeIn" placeholder="Kod gir" autocomplete="off"><button class="sm" id="cb1">Kullan</button></div><p id="codemsg" class="st" style="min-height:20px"></p></div>
@@ -216,6 +220,7 @@ body:not(.mobOn) #mobileControls{display:none!important}
   <p class="mmHint" style="margin:2px 0 0">Tüm silahlar bedava. Yalnızca <b>çizimler</b> (görünüm) para ile satılır: Kerambit <b>$1.000.000</b> · AWP <b>$500.000</b> · AK-47 <b>$500.000</b>. Market yalnızca ana menüdedir; aldığın çizimi buradan kuşan ya da çıkar.</p>
   <div class="mmGrid" id="mmGrid"></div>
   <p class="mmHint" id="mmStatus"></p>
+  <p class="mmHint" id="mmCodeMsg"></p>
 </div></div>
 <div id="toast"></div><div id="greedyOverlay">aç gözlü pislik seni</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script><script>window.OSM_SOCKET_URL = window.OSM_SOCKET_URL || 'http://localhost:3000';</script>
@@ -301,7 +306,7 @@ const W=[
 {n:'AK-47',t:'Hücum tüfeği',dmg:28,rate:9,mag:30,rl:2.2,sp:.03,pel:1,auto:true,key:'AK47',len:.78},
 {n:'Stag AR-15',t:'Nişancı karabina',dmg:36,rate:4,mag:20,rl:2,sp:.008,pel:1,auto:false,key:'Stag',len:.75},
 {n:'AWP',t:'Keskin nişancı',dmg:95,rate:.9,mag:5,rl:2.4,sp:.002,pel:1,auto:false,col:0x23283a,len:.95,w:.07,zoom:true},
-{n:'Kerambit',t:'Bıçak',dmg:50,rate:2,mag:0,rl:0,sp:0,pel:0,auto:false,knife:true,len:.4}];
+{n:'Kerambit',t:'Özel bıçak',dmg:66,rate:2.4,mag:0,rl:0,sp:0,pel:0,auto:false,knife:true,special:true,reach:2.8,len:.4}];
 W.forEach(w=>w.ammo=w.mag);
 // Çizimler yalnızca görünümü değiştirir; silahların kendisi bedavadır.
 W[2].skins=['AK47']; W[4].skins=['AWP']; W[5].skins=['KERAMBIT'];
@@ -415,6 +420,7 @@ function updateMoney(){
 function refreshMenus(){
   const badge=$('menuSkinBadge');
   if(badge)badge.innerHTML='<b>'+ownedCount()+'/'+Object.keys(SKIN_SHOP).length+'</b> çizim';
+  const kn=$('menuKnife');if(kn)kn.textContent=W.find(w=>w.knife)?.n||'Kerambit';
   const box=$('menuSkins');if(!box)return;
   if(!$('menu')||!$('menu').classList.contains('on'))return; // sadece menü açıkken kur
   box.innerHTML='';
@@ -434,8 +440,8 @@ function useBandage(){if(state!=='play')return;if(bandageStock<=0){toast('Bandaj
 // Modeller models/ klasöründen gelir (GitHub Pages üzerinde de çalışır).
 // Silahlar bedava; yalnızca "çizim" (skin) görünümleri para ile satılır.
 const SKIN_SHOP={
-  KERAMBIT:{name:'Kerambit · Kırmızı Örgü',price:1000000,gun:5,file:'models/KERAMBIT.glb',tag:'BIÇAK ÇİZİMİ',
-            desc:'Kerambit bıçağının özel çizimi. Bıçağın kendisi bedava, yalnızca görünüm satılır.'},
+  KERAMBIT:{name:'Kerambit · Kırmızı Örgü',price:1000000,gun:5,file:'models/KERAMBIT.glb',tag:'ÖZEL BIÇAK ÇİZİMİ',special:true,
+            desc:'Özel bıçağın çizimi. Bıçağın kendisi her zaman elinde (6 tuşu); bu yalnızca görünümü. Kodla açınca dükkânda görünür.'},
   AWP:{name:'AWP · Anka',price:500000,gun:4,file:'models/AWP.glb',tag:'AWP ÇİZİMİ',
        desc:'AWP için özel çizim. Dürbünlü tüfek bedava, çizim satın alınır.'},
   AK47:{name:'AK-47 · Jörmungandr',price:500000,gun:2,file:'models/AK47.glb',tag:'AK-47 ÇİZİMİ',
@@ -475,7 +481,9 @@ function renderSkins(){
   items.forEach(it=>{
     const d=document.createElement('div');d.className='mmItem'+(it.act==='skin'?' skin':'');
     const own=it.act==='skin'&&owned[it.skin],eq=own&&equipped[it.skin];
+    const spec=it.act==='skin'&&SKIN_SHOP[it.skin].special;
     d.innerHTML='<span class="cat">'+it.tag+'</span>'+previewBox(it)+'<b>'+it.title+'</b><small>'+it.desc+'</small>'+
+      (spec?'<span class="st" style="color:#ff9f6a;font-size:12px;letter-spacing:1px">ÖZEL BİÇAK · '+W[it.gun].dmg+' hasar</span>':'')+
       '<span class="price'+(own?' done':'')+'">'+(own?'SAHİPSİN':tl(it.price))+'</span>';
     if(it.act==='skin'&&own){
       const b=document.createElement('button');
@@ -560,7 +568,7 @@ function openMenuMarket(){
   mmOpen=true;
   $('menu').classList.remove('on');
   $('menuMarket').classList.add('on');
-  renderSkins();mmStatus('');
+  renderSkins();mmStatus('');$('mmCodeMsg').textContent='';
   if($('menuMoney'))$('menuMoney').style.display='none';
 }
 function closeMenuMarket(){
@@ -615,8 +623,11 @@ function prepGhost(){
 
 // Envanter arayüzü
 const row=$('row');
-W.forEach((w,i)=>{const c=document.createElement('div');c.className='card';c.innerHTML=`<i>${i+1}</i><b>${w.n}</b><div class="st">${w.t}</div><div class="st">Hasar</div><div class="bar"><span style="width:${w.knife?50:Math.min(100,w.dmg*w.pel*(w.pel>1?.5:1))}%"></span></div><div class="st">Ateş hızı</div><div class="bar"><span style="width:${w.rate/14*100}%"></span></div><div class="st kst">${w.knife?"Yakın temas: 50 hasar":"Şarjör: "+w.mag}</div><div class="st invsk" style="display:none;color:#f2b441"></div>`;c.onclick=e=>{if(e.target&&e.target.tagName==='BUTTON')return;pick(i);if(!mobileEnabled)cv.requestPointerLock()};row.appendChild(c)});
-function pick(i){if(zoom)setZoom(false);cur=i;rel=0;buildGun();[...row.children].forEach((c,k)=>c.classList.toggle('sel',k===i));hud();renderInvSkins()}
+W.forEach((w,i)=>{const c=document.createElement('div');c.className='card';c.innerHTML=`<i>${i+1}</i><b>${w.n}</b><div class="st">${w.t}</div><div class="st">Hasar</div><div class="bar"><span style="width:${w.knife?50:Math.min(100,w.dmg*w.pel*(w.pel>1?.5:1))}%"></span></div><div class="st">Ateş hızı</div><div class="bar"><span style="width:${w.rate/14*100}%"></span></div><div class="st kst">${w.knife?(w.special?"Özel bıçak · "+w.dmg+" hasar":"Yakın temas: "+w.dmg+" hasar"):"Şarjör: "+w.mag}</div><div class="st invsk" style="display:none;color:#f2b441"></div>`;c.onclick=e=>{if(e.target&&e.target.tagName==='BUTTON')return;pick(i);if(!mobileEnabled)cv.requestPointerLock()};row.appendChild(c)});
+function pick(i,quiet){if(zoom)setZoom(false);cur=i;rel=0;buildGun();[...row.children].forEach((c,k)=>c.classList.toggle('sel',k===i));hud();renderInvSkins();
+if(!quiet&&W[i]&&W[i].special)toast('Kerambit · özel bıçak · '+W[i].dmg+' hasar');}
+// Kerambit her zaman kullanılabilir; özel çizimi markette satılır (kodla açılan çizim dükkânda görünür).
+function startWithKerambit(){const i=W.findIndex(w=>w.knife);if(i>=0){pick(i,true)}}
 // Ayarlar (mobil kontrol / ses / hassasiyet) — ana menüden de yönetilir
 let mobileEnabled=false;
 const SET={vol:0.7,sens:1};
@@ -645,7 +656,8 @@ function renderInvSkins(){
   });
 }
 let paraStreak=0,greedyTimer=null;function showGreedyMessage(){const panel=$('greedyOverlay');panel.classList.add('show');clearTimeout(greedyTimer);greedyTimer=setTimeout(()=>panel.classList.remove('show'),5000)}
-function useCode(id){const el=$(id),v=el.value.trim().toLocaleLowerCase('tr-TR').replace(/ı/g,'i');el.value='';el.blur();let m='Geçersiz kod';if(v==='esekler2026'){money+=500000;saveMoney();paraStreak++;m='Kod başarılı! +500.000$';if(paraStreak===5){paraStreak=0;showGreedyMessage()}}else{paraStreak=0;if(v==='parasihirla'){money=0;saveMoney()}else if(v==='stoksifirla'){bandageStock=0;saveItems()}else if(v==='freekerambit'){owned.KERAMBIT=true;equipped.KERAMBIT=true;saveSkins();refreshCards();buildGun();hud();m='Kerambit çizimi açıldı!'}}$('codemsg').textContent=m;toast(m)}
+function unlockKerambitSkin(){owned.KERAMBIT=true;equipped.KERAMBIT=true;saveSkins();refreshCards();buildGun();hud();return 'Kerambit çizimi açıldı! Dükkânda "KUŞANILDI" olarak görünür.'}
+function useCode(id,msgEl){const el=$(id),v=el.value.trim().toLocaleLowerCase('tr-TR').replace(/ı/g,'i');el.value='';el.blur();let m='Geçersiz kod';if(v==='esekler2026'){money+=500000;saveMoney();paraStreak++;m='Kod başarılı! +500.000$';if(paraStreak===5){paraStreak=0;showGreedyMessage()}}else{paraStreak=0;if(v==='parasihirla'){money=0;saveMoney()}else if(v==='stoksifirla'){bandageStock=0;saveItems()}else if(v==='freekerambit'||v==='kerambit'){m=unlockKerambitSkin();refreshMenus()}}const out=$(msgEl||'codemsg');if(out)out.textContent=m;toast(m);return m}
 [['code1','cb1'],['code2','cb2']].forEach(([i,b])=>{$(b).onclick=()=>useCode(i);$(i).addEventListener('keydown',e=>{if(e.key==='Enter')useCode(i)})});
 function prepKnife(root){const w=W.find(x=>x.knife);root.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
 const box=new THREE.Box3().setFromObject(root),sz=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3());
@@ -767,7 +779,7 @@ $('pauseMainMenu').onclick=()=>{$('pauseOverlay').classList.remove('on');$('paus
 if($('pauseMobile'))$('pauseMobile').onclick=toggleMobile;
 $('pauseVolume').addEventListener('input',e=>{masterVolume=Number(e.target.value)/100;$('pauseVolumeVal').textContent=e.target.value+'%'});
 $('pauseSensitivity').addEventListener('input',e=>{mouseSensitivity=Number(e.target.value)/100;$('pauseSensitivityVal').textContent=mouseSensitivity.toFixed(2)+'x'});
-$('pauseCodeBtn').onclick=()=>{useCode('pauseCodeInput');$('pauseCodeMsg').textContent=$('codemsg').textContent};
+$('pauseCodeBtn').onclick=()=>{$('pauseCodeMsg').textContent=useCode('pauseCodeInput')||''};
 $('pauseCodeInput').addEventListener('keydown',e=>{if(e.key==='Enter')$('pauseCodeBtn').click()});
 mobileEl.querySelector('[data-action="pause"]').addEventListener('click',pauseGame);
 addEventListener('keydown',e=>{if(e.target&&e.target.tagName==='INPUT')return;K[e.code]=true;if(e.code==='Escape'&&$('menuMarket').classList.contains('on')){e.preventDefault();closeMenuMarket();return}if(e.code==='Escape'&&state==='play'){e.preventDefault();e.stopPropagation();pauseGame();return}if(e.code==='KeyC'&&!e.repeat&&state==='play'){useBandage();return}if(e.code==='KeyE'&&!e.repeat){if(state==='play'){state='inv';if(!mobileEnabled)document.exitPointerLock();mobileShow();$('inv').classList.add('on')}else if(state==='inv'){if(mobileEnabled){state='play';$('inv').classList.remove('on');mobileShow()}else cv.requestPointerLock()}}
@@ -799,7 +811,7 @@ const tf=zoom?22:(K.ShiftLeft&&(f||s)?80:75);cam.fov+=(tf-cam.fov)*.2;cam.update
 cd-=dt;rec=Math.max(0,rec-dt*.5);gun.position.z=-.5+rec;
 if(rel>0){rel-=dt;gun.rotation.x=.5;if(rel<=0){rel=0;W[cur].ammo=W[cur].mag;gun.rotation.x=0;hud()}}
 if(held&&cd<=0&&rel<=0&&W[cur].ammo>0&&!W[cur].knife){shoot();if(!W[cur].auto)held=false}
-if(W[cur].knife){const kh=gun.children[0]||W[cur].holder;const sp=kh&&kh.userData.spin;if(sp)sp.rotation.z+=dt*9;kcd-=dt;if(kcd<=0){let any=false;bots.forEach(b=>{if(b.alive&&Math.hypot(b.g.position.x-P.x,b.g.position.z-P.z)<2.2&&Math.abs(b.g.position.y-P.y)<1.7){hit(b,50);any=true}});if(any){kcd=.5;snd(.1,.3,1100)}}}
+if(W[cur].knife){const kh=gun.children[0]||W[cur].holder;const sp=kh&&kh.userData.spin;if(sp)sp.rotation.z+=dt*9;kcd-=dt;if(kcd<=0){let any=false;bots.forEach(b=>{if(b.alive&&Math.hypot(b.g.position.x-P.x,b.g.position.z-P.z)<(W[cur].reach||2.2)&&Math.abs(b.g.position.y-P.y)<1.7){hit(b,W[cur].dmg);any=true}});if(any){kcd=.42;snd(.1,.3,1100)}}}
 eye.set(P.x,P.y+1.5,P.z);
 bots.forEach(b=>{if(!b.alive){b.rt-=dt;if(b.rt<=0){b.alive=true;b.hp=100;b.g.visible=true;const q=spot(25);b.g.position.set(q.x,q.y,q.z)}return}
 const p=b.g.position,dx=P.x-p.x,dz=P.z-p.z,d=Math.hypot(dx,dz)||1;
