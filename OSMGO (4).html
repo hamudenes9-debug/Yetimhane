@@ -116,6 +116,7 @@ body:not(.mobOn) #mobileControls{display:none!important}
 
 /* ---- Ana menü: market butonu ve para ---- */
 #menuMarketBtn{background:linear-gradient(180deg,#ffe08a,#f2b441)!important;color:#231a08!important;border:1px solid #ffd76a!important}
+#downloadBtn{background:linear-gradient(180deg,#8fe3b0,#2f9e63)!important;color:#0b1a10!important;border:1px solid #a7f0c4!important}
 #menu .menuMoney{position:fixed;top:22px;right:26px;font:700 22px Rajdhani,sans-serif;color:#f2b441;background:rgba(10,17,24,.82);border:1px solid rgba(255,255,255,.35);border-radius:4px;padding:8px 16px;z-index:31;display:flex;gap:14px;align-items:baseline}
 .menuSkinBadge{font-size:14px;color:#cfd9e3;letter-spacing:.5px}
 .menuSkinBadge b{color:#7ee0a2}
@@ -186,7 +187,7 @@ body:not(.mobOn) #mobileControls{display:none!important}
 <div id="kills">Elenen: <span id="kn">0</span></div>
 <div id="tip">WASD hareket · Shift koş · Boşluk zıpla · E silah seçimi · 1-6 hızlı silah · M harita · R şarjör · Sağ tık: dürbün</div></div>
 <div id="menu" class="ov on"><h1 id="mt">OSM GO</h1><p id="ms">Sade haritada hayatta kalma mücadelesi.</p>
-<p>WASD hareket · Shift koş · Boşluk zıpla · Sol tık ateş · R şarjör · E silah seçimi · 1-6 hızlı silah · M harita · ESC menü</p><div class="menuActions" id="mainActions"><button id="soloBtn">HERKES TEK</button><button id="menuMarketBtn">MARKET</button><button id="onlineBtn" class="secondary">ÇEVRİM İÇİ</button><div class="mobRow"><button id="mobileToggle" type="button" class="secondary" data-mobtoggle="1">MOBİL KONTROL: KAPALI</button></div></div><p style="font-size:13px;color:#aeb7c2;margin-top:10px">Özel bıçak <b id="menuKnife">Kerambit</b> her zaman elinde (6 tuşu) · çizimi markette</p><div id="menuSkinsPanel"><h3>ÇİZİMLER</h3><div id="menuSkins"></div><p class="msHint">Çizimler yalnızca görünümü değiştirir; silahlar bedavadır.</p></div><button id="go" style="display:none">Devam et</button><button id="mainMenuBtn" class="secondary" style="display:none">Ana menü</button><button id="retryBtn" class="secondary" style="display:none">YENİDEN DENE</button><div class="codebox"><input id="code2" class="codeIn" placeholder="Kod gir" autocomplete="off"><button class="sm" id="cb2">Kullan</button></div><p style="font-size:13px;opacity:.6;margin-top:22px">Silah modelleri: Rifles – LeyamaTk (Sketchfab, CC BY 4.0)</p></div>
+<p>WASD hareket · Shift koş · Boşluk zıpla · Sol tık ateş · R şarjör · E silah seçimi · 1-6 hızlı silah · M harita · ESC menü</p><div class="menuActions" id="mainActions"><button id="soloBtn">HERKES TEK</button><button id="menuMarketBtn">MARKET</button><button id="downloadBtn" class="secondary" title="Oyunu tek HTML dosyası olarak indir">⬇ İNDİR (HTML)</button><button id="onlineBtn" class="secondary">ÇEVRİM İÇİ</button><div class="mobRow"><button id="mobileToggle" type="button" class="secondary" data-mobtoggle="1">MOBİL KONTROL: KAPALI</button></div></div><p style="font-size:13px;color:#aeb7c2;margin-top:10px">Özel bıçak <b id="menuKnife">Kerambit</b> her zaman elinde (6 tuşu) · çizimi markette</p><div id="menuSkinsPanel"><h3>ÇİZİMLER</h3><div id="menuSkins"></div><p class="msHint">Çizimler yalnızca görünümü değiştirir; silahlar bedavadır.</p></div><button id="go" style="display:none">Devam et</button><button id="mainMenuBtn" class="secondary" style="display:none">Ana menü</button><button id="retryBtn" class="secondary" style="display:none">YENİDEN DENE</button><div class="codebox"><input id="code2" class="codeIn" placeholder="Kod gir" autocomplete="off"><button class="sm" id="cb2">Kullan</button></div><p style="font-size:13px;opacity:.6;margin-top:22px">Silah modelleri: Rifles – LeyamaTk (Sketchfab, CC BY 4.0)</p></div>
 <div id="mapsel" class="ov"><h1>Harita seç</h1><p>Bir harita seç. Devam etmek için M.</p><div class="row" id="maprow"></div></div>
 <div id="inv" class="ov"><h1>Envanter</h1><p>Silahını seç. 1-6 tuşlarıyla hızlıca değiştirebilirsin. Devam etmek için E.</p><div class="row" id="row"></div>
 <div class="codebox"><input id="code1" class="codeIn" placeholder="Kod gir" autocomplete="off"><button class="sm" id="cb1">Kullan</button></div><p id="codemsg" class="st" style="min-height:20px"></p></div>
@@ -580,6 +581,48 @@ function closeMenuMarket(){
 if($('menuMarketBtn'))$('menuMarketBtn').onclick=openMenuMarket;
 if($('closeMenuMarket'))$('closeMenuMarket').onclick=closeMenuMarket;
 updateStock();
+
+/* ---- İNDİR: oyunu tek HTML dosyası olarak kaydeder ---- */
+function saveBlob(text,name){
+  const blob=new Blob([text],{type:'text/html;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=name;a.rel='noopener';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),6000);
+}
+// Çalışma anında eklenen düğümleri (tuval, kartlar, önizlemeler) temizleyip temiz HTML üretir.
+function cleanHTML(){
+  const clone=document.documentElement.cloneNode(true);
+  clone.querySelectorAll('canvas, #menuSkins .msRow, .mmPrev canvas, script').forEach(n=>{
+    if(n.tagName==='SCRIPT'){
+      // yalnızca sonradan eklenen yardımcı scriptleri değil, gömülü olanları koru
+      if(n.dataset.tmp==='1')n.remove();
+      return;
+    }
+    if(n.parentElement&&n.parentElement.id==='menuSkins')return;
+    n.remove();
+  });
+  const skins=clone.querySelector('#menuSkins');if(skins)skins.innerHTML='';
+  return '<!doctype html>\n'+clone.outerHTML;
+}
+async function downloadHTML(){
+  const name='OSM-GO.html';
+  const isFile=location.protocol==='file:';
+  if(!isFile){
+    try{
+      const r=await fetch(location.href,{cache:'no-store'});
+      if(r.ok){
+        const txt=await r.text();
+        if(txt.trim().startsWith('<')){saveBlob(txt,name);toast('İndiriliyor: '+name+' · models klasörünü de yanına koy');return}
+      }
+    }catch(e){}
+  }
+  try{saveBlob(cleanHTML(),name);toast('İndiriliyor: '+name+' · models klasörünü de yanına koy')}
+  catch(e){
+    const a=document.createElement('a');a.href=location.href;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  }
+}
+if($('downloadBtn'))$('downloadBtn').onclick=downloadHTML;
 
 
 // Kullanıcının gönderdiği Desert Eagle Ice OBJ modeli ve kaplaması
