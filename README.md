@@ -1,6 +1,9 @@
 # Yetimhane
 
 [![CI](https://github.com/hamudenes9-debug/Yetimhane/actions/workflows/ci.yml/badge.svg)](https://github.com/hamudenes9-debug/Yetimhane/actions/workflows/ci.yml)
+[![GitHub Pages](https://github.com/hamudenes9-debug/Yetimhane/actions/workflows/pages.yml/badge.svg)](https://github.com/hamudenes9-debug/Yetimhane/actions/workflows/pages.yml)
+
+**🎮 Oyna:** <https://hamudenes9-debug.github.io/Yetimhane/> · kurulum yok, tarayıcıda açılır.
 
 > **Yetimhane'de kalıyorsun ama kaçmaya çalışıyorsun.**
 > Three.js ile yapılmış, tarayıcıda çalışan birinci şahıs kaçış oyunu.
@@ -167,6 +170,23 @@ npm start          # derlenmiş sürümü sun
 npm run validate   # lint + typecheck + test + build (push öncesi)
 ```
 
+## İnternette oyna (GitHub Pages)
+
+Oyun her sürümde GitHub Pages'e otomatik yayınlanır:
+**<https://hamudenes9-debug.github.io/Yetimhane/>**
+
+- `main` dalına (ya da çalışma dalına) yapılan her push, `.github/workflows/pages.yml`
+  iş akışını tetikler.
+- İş akışı `npm run build:standalone` ile tek dosyayı üretir ve `_site/` klasörünü
+  Pages'e artifact olarak dağıtır — `gh-pages` dalı yok, ekstra dosya yok.
+- Kapılar, kayıt ve tam ekran `https://` üzerinde de çalışır (tarayıcı izin verirse).
+
+Pages'i ilk kez açmak için (depo sahibi, tek sefer):
+
+1. **Settings → Pages → Build and deployment**
+2. **Source: GitHub Actions**
+3. **Actions → GitHub Pages → Re-run all jobs** (ya da yeni bir push)
+
 ## Tek dosya sürümü (`yetimhane.html`)
 
 `yetimhane.html` — Three.js gömülü, **tek dosya**, internet gerektirmez. Kurulum yok, build
@@ -210,6 +230,7 @@ npm run build:standalone
 .
 ├── .github/
 │   ├── workflows/ci.yml          # her push/PR'da lint + typecheck + test + build
+│   ├── workflows/pages.yml       # tek dosyayı GitHub Pages'e yayınlar
 │   ├── ISSUE_TEMPLATE/           # hata bildirimi & öneri formları
 │   ├── dependabot.yml            # haftalık bağımlılık ve Actions güncellemesi
 │   └── pull_request_template.md

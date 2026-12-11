@@ -1,0 +1,79 @@
+name: GitHub Pages
+
+# Tek dosyalık oyunu (yetimhane.html) GitHub Pages'e yayınlar.
+#
+# Pages'in kaynağı "GitHub Actions" olarak ayarlanmalı:
+#   Settings → Pages → Build and deployment → Source: GitHub Actions
+#
+# Yayın adresi: https://hamudenes9-debug.github.io/Yetimhane/
+
+on:
+  push:
+    branches:
+      - main
+      - arena/c97accb9-yetimhane
+  workflow_dispatch:
+
+# Aynı anda tek yayın; iptal etmiyoruz ki yarıda kalan deploy kilit bırakmasın.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    name: Tek dosyayı derle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v7
+
+      - name: Node.js kur
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Pages ayarlarını oku
+        uses: actions/configure-pages@v6
+
+      - name: Bağımlılıkları kur
+        run: npm ci
+
+      - name: Tek dosyalık oyunu üret
+        run: npm run build:standalone
+
+      - name: Site klasörünü hazırla
+        run: |
+          mkdir -p _site
+          cp yetimhane.html _site/index.html
+          cp yetimhane.html _site/yetimhane.html
+          cp yetimhane.html _site/oyna.html
+          touch _site/.nojekyll
+          ls -lh _site
+
+      - name: Artifact yükle
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: Yayınla
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Pages'e dağıt
+        id: deployment
+        uses: actions/deploy-pages@v5
