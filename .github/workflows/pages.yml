@@ -2,9 +2,10 @@ name: GitHub Pages
 
 # Tek dosyalık oyunu (yetimhane.html) GitHub Pages'e yayınlar.
 #
-# Pages'in kaynağı "GitHub Actions" olarak ayarlanmalı:
+# Ön koşul (depo sahibi, tek sefer):
 #   Settings → Pages → Build and deployment → Source: GitHub Actions
 #
+# O açılana kadar bu iş akışı derlemeyi yapar, yayın adımını atlar ve uyarı bırakır.
 # Yayın adresi: https://hamudenes9-debug.github.io/Yetimhane/
 
 on:
@@ -30,6 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    outputs:
+      pages: ${{ steps.pages-check.outputs.enabled }}
+
     steps:
       - name: Depoyu al
         uses: actions/checkout@v7
@@ -43,7 +47,7 @@ jobs:
       - name: Pages ayarlarını oku
         uses: actions/configure-pages@v6
         with:
-          # Pages kapalıysa açmayı dene; başarısız olursa build devam etsin.
+          # Pages kapalıysa açmayı dene (GITHUB_TOKEN ile genelde yetki yetmez).
           enablement: true
         continue-on-error: true
 
@@ -62,6 +66,19 @@ jobs:
           touch _site/.nojekyll
           ls -lh _site
 
+      - name: Pages açık mı?
+        id: pages-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/pages" >/dev/null 2>&1; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "GitHub Pages açık — yayına hazır."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=GitHub Pages kapalı::Oyun hazır ama yayınlanamıyor. Settings → Pages → Build and deployment → Source: GitHub Actions seç, sonra bu iş akışını yeniden çalıştır (Re-run all jobs)."
+          fi
+
       - name: Artifact yükle
         uses: actions/upload-pages-artifact@v5
         with:
@@ -70,6 +87,8 @@ jobs:
   deploy:
     name: Yayınla
     needs: build
+    # Pages kapalıyken kırmızı çarpı bırakmıyoruz; sadece atlıyoruz.
+    if: needs.build.outputs.pages == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
