@@ -185,7 +185,8 @@ Pages'i ilk kez açmak için (depo sahibi, tek sefer):
 
 1. **Settings → Pages → Build and deployment**
 2. **Source: GitHub Actions**
-3. **Actions → GitHub Pages → Re-run all jobs** (ya da yeni bir push)
+3. **Actions → GitHub Pages → Re-run all jobs** (ya da yeni bir push; iş akışı ayrıca
+   her gece 03:00 UTC'de kendiliğinden yeniden dener)
 
 ## Tek dosya sürümü (`yetimhane.html`)
 

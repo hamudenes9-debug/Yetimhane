@@ -14,6 +14,9 @@ on:
       - main
       - arena/c97accb9-yetimhane
   workflow_dispatch:
+  # Pages açıldıktan sonra elle bir şey yapmana gerek kalmasın: gecelik deneme.
+  schedule:
+    - cron: "0 3 * * *"
 
 # Aynı anda tek yayın; iptal etmiyoruz ki yarıda kalan deploy kilit bırakmasın.
 concurrency:
