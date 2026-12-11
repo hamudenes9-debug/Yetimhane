@@ -69,17 +69,19 @@ jobs:
           touch _site/.nojekyll
           ls -lh _site
 
-      - name: Pages açık mı?
+      - name: Pages hazır mı?
         id: pages-check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh api "repos/${GITHUB_REPOSITORY}/pages" >/dev/null 2>&1; then
+          build_type=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '.build_type' 2>/dev/null || echo "yok")
+
+          if [ "$build_type" = "workflow" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo "GitHub Pages açık — yayına hazır."
+            echo "Pages kaynağı: GitHub Actions — artifact yayınlanacak."
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=GitHub Pages kapalı::Oyun hazır ama yayınlanamıyor. Settings → Pages → Build and deployment → Source: GitHub Actions seç, sonra bu iş akışını yeniden çalıştır (Re-run all jobs)."
+            echo "::warning title=Pages kaynağı GitHub Actions değil::Şu an kaynak: ${build_type}. Settings → Pages → Build and deployment → Source: GitHub Actions seç. O zamana kadar kök index.html oyunu yetimhane.html'e yönlendiriyor."
           fi
 
       - name: Artifact yükle
@@ -90,7 +92,7 @@ jobs:
   deploy:
     name: Yayınla
     needs: build
-    # Pages kapalıyken kırmızı çarpı bırakmıyoruz; sadece atlıyoruz.
+    # Kaynak "GitHub Actions" değilken kırmızı çarpı bırakmıyoruz; sadece atlıyoruz.
     if: needs.build.outputs.pages == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
